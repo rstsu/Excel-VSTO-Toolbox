@@ -218,6 +218,8 @@ Partial Public Class DemoRunner
                 CreateVBADemo_19()
             Case "vba_0020"
                 CreatePQ_Regex_Formel_VBA_Demo()
+            Case "vba_0021"
+                CreateVBADemo_21()
         End Select
     End Sub
     Public Sub DeleteDemoSheets()
@@ -767,6 +769,25 @@ Partial Public Class DemoRunner
                 Environment.NewLine &
                 ex.Message,
                 "Demo VBA 19",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error)
+        End Try
+    End Sub
+    Private Sub CreateVBADemo_21()
+        Try
+            Dim workbook As Excel.Workbook =
+                DemoPackageManager.ExtractAndOpen(
+                    App,
+                    "Demo_VBA_21.zip",
+                    "VBA_21")
+            workbook.Activate()
+        Catch ex As Exception
+            MessageBox.Show(
+                "Das VBA-Beispiel konnte nicht geöffnet werden." &
+                Environment.NewLine &
+                Environment.NewLine &
+                ex.Message,
+                "Demo VBA 21",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error)
         End Try

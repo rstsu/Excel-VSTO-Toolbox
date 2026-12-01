@@ -4245,6 +4245,1371 @@ End Function
         ]]>
     </code>
         )
+            }, New DemoDefinition With {
+                .Id = "vba_0021",
+                .Category = DemoCategory.Vba,
+                .Title = "Geometrische UserForms – Windows-API in VBA...",
+                .Tags = {"api", "vba", "userform", "geometrie", "formen", "varianten"},
+                .Description = TextBlock(
+    <text>
+        <![CDATA[
+Diese Demo zeigt, wie sich Form, Fensterrahmen, Drehwinkel, Hintergrundfarbe und Deckkraft einer UserForm zur Laufzeit verändern lassen.
+Excel bleibt dabei weiterhin bedienbar.
+
+Demo_UserForm_Geometrie.xlsb
+
+Beim Klick auf "Demo erzeugen" wird das mitgelieferte ZIP-Archiv in folgenden Ordner entpackt:
+%TEMP%\Excel-VSTO-Toolbox\Demo_PQ_Formel_VBA
+
+Ein bereits vorhandener Demo-Ordner wird vorher gelöscht.
+Anschließend wird die enthaltene Excel-Arbeitsmappe geöffnet.
+
+!!!!!!!!WICHTIG!!!!!!!!
+Falls eine Datei aus dem Demo-Ordner noch geöffnet ist, kann der
+vorhandene Ordner nicht gelöscht und das Beispiel nicht erneut
+bereitgestellt werden.
+!!!!!!!!WICHTIG!!!!!!!!
+        ]]>
+    </text>
+        ),
+.CodeText = TextBlock(
+    <code>
+        <![CDATA[
+' modStart
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' ============================================================
+' Excel-VSTO-Toolbox | Geometrische UserForms
+' Modul: modStart
+' Windows / VBA7; getestet mit Excel 365 (64 Bit).
+' ============================================================
+' ============================================================
+' Start der Demo
+' ============================================================
+' Steuerung mittig über Excel anzeigen. Die Demo wird erst
+' beim Klick auf die entsprechende Schaltfläche geladen.
+Public Sub DemoStarten()
+    With frmSteuerung
+        If .Visible Then Exit Sub
+        .StartUpPosition = 0
+        .Left = Application.Left + (Application.Width - .Width) / 2
+        .Top = Application.Top + (Application.Height - .Height) / 2
+        .Show vbModeless
+    End With
+    ThisWorkbook.Worksheets(2).Activate
+End Sub
+
+' modFensterAPI
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' ============================================================
+' Excel-VSTO-Toolbox - Geometrische UserForms
+' Windows-API, Geometrie, Positionierung und Ressourcendiagnose
+' VBA7 unter Windows; praktisch getestet: Excel 365, 64 Bit.
+' 32 Bit und unterschiedliche Monitor-DPI nicht praktisch getestet.
+' Keine Timer, kein Subclassing, kein DoEvents.
+' ============================================================
+' ==================================================
+' Windows-API
+' ==================================================
+Private Declare PtrSafe Function MonitorFromWindow _
+    Lib "user32" ( _
+    ByVal hWnd As LongPtr, _
+    ByVal dwFlags As Long) As LongPtr
+
+Private Declare PtrSafe Function GetMonitorInfo _
+    Lib "user32" Alias "GetMonitorInfoW" ( _
+    ByVal hMonitor As LongPtr, _
+    ByRef lpmi As MONITORINFO) As Long
+
+Private Declare PtrSafe Function GetCurrentProcess _
+    Lib "kernel32" () As LongPtr
+
+Private Declare PtrSafe Function GetGuiResources _
+    Lib "user32" ( _
+    ByVal hProcess As LongPtr, _
+    ByVal uiFlags As Long) As Long
+
+Private Declare PtrSafe Function SetLayeredWindowAttributes _
+    Lib "user32" ( _
+    ByVal hWnd As LongPtr, _
+    ByVal crKey As Long, _
+    ByVal bAlpha As Byte, _
+    ByVal dwFlags As Long) As Long
+
+Private Declare PtrSafe Function ReleaseCapture Lib "user32" () As Long
+
+Private Declare PtrSafe Sub SetLastError Lib "kernel32" (ByVal dwErrCode As Long)
+
+Private Declare PtrSafe Function SendMessage Lib "user32" _
+    Alias "SendMessageA" ( _
+    ByVal hWnd As LongPtr, _
+    ByVal wMsg As Long, _
+    ByVal wParam As LongPtr, _
+    ByVal lParam As LongPtr) As LongPtr
+    
+Private Declare PtrSafe Function CreatePolygonRgn Lib "gdi32" ( _
+    ByRef lpPoint As POINTAPI, _
+    ByVal nCount As Long, _
+    ByVal nPolyFillMode As Long) As LongPtr
+
+Private Declare PtrSafe Function GetWindowRect Lib "user32" ( _
+    ByVal hWnd As LongPtr, _
+    ByRef lpRect As RECT) As Long
+
+Private Declare PtrSafe Function CreateRectRgn Lib "gdi32" ( _
+    ByVal x1 As Long, _
+    ByVal y1 As Long, _
+    ByVal x2 As Long, _
+    ByVal y2 As Long) As LongPtr
+
+Private Declare PtrSafe Function CreateRoundRectRgn Lib "gdi32" ( _
+    ByVal x1 As Long, _
+    ByVal y1 As Long, _
+    ByVal x2 As Long, _
+    ByVal y2 As Long, _
+    ByVal w As Long, _
+    ByVal h As Long) As LongPtr
+
+Private Declare PtrSafe Function CreateEllipticRgn Lib "gdi32" ( _
+    ByVal x1 As Long, _
+    ByVal y1 As Long, _
+    ByVal x2 As Long, _
+    ByVal y2 As Long) As LongPtr
+
+Private Declare PtrSafe Function SetWindowRgn Lib "user32" ( _
+    ByVal hWnd As LongPtr, _
+    ByVal hRgn As LongPtr, _
+    ByVal bRedraw As Long) As Long
+
+Private Declare PtrSafe Function DeleteObject Lib "gdi32" ( _
+    ByVal hObject As LongPtr) As Long
+
+Private Declare PtrSafe Function FindWindow Lib "user32" _
+    Alias "FindWindowW" ( _
+    ByVal lpClassName As LongPtr, _
+    ByVal lpWindowName As LongPtr) As LongPtr
+
+Private Declare PtrSafe Function GetWindowThreadProcessId _
+    Lib "user32" ( _
+    ByVal hWnd As LongPtr, _
+    ByRef lpdwProcessId As Long) As Long
+
+Private Declare PtrSafe Function GetCurrentProcessId _
+    Lib "kernel32" () As Long
+
+Private Declare PtrSafe Function IsWindow Lib "user32" ( _
+    ByVal hWnd As LongPtr) As Long
+
+Private Declare PtrSafe Function GetWindowLong Lib "user32" _
+    Alias "GetWindowLongA" ( _
+    ByVal hWnd As LongPtr, _
+    ByVal nIndex As Long) As Long
+
+Private Declare PtrSafe Function SetWindowLong Lib "user32" _
+    Alias "SetWindowLongA" ( _
+    ByVal hWnd As LongPtr, _
+    ByVal nIndex As Long, _
+    ByVal dwNewLong As Long) As Long
+
+Private Declare PtrSafe Function SetWindowPos Lib "user32" ( _
+    ByVal hWnd As LongPtr, _
+    ByVal hWndInsertAfter As LongPtr, _
+    ByVal X As Long, _
+    ByVal Y As Long, _
+    ByVal cx As Long, _
+    ByVal cy As Long, _
+    ByVal uFlags As Long) As Long
+
+Private Type RECT
+    Left As Long
+    Top As Long
+    Right As Long
+    Bottom As Long
+End Type
+
+Private Type MONITORINFO
+    cbSize As Long
+    rcMonitor As RECT
+    rcWork As RECT
+    dwFlags As Long
+End Type
+
+Public Enum E_FensterForm
+    ffRechteck = 0
+    ffAbgerundet = 1
+    ffKreis = 2
+    ffEllipse = 3
+    ffDreieck = 4
+    ffRaute = 5
+    ffFuenfeck = 6
+    ffSechseck = 7
+    ffAchteck = 8
+    ffVieleck = 9
+    ffStern = 10
+    ffHerz = 11
+End Enum
+
+Private Type POINTAPI
+    X As Long
+    Y As Long
+End Type
+
+' ==================================================
+' Konstanten
+' ==================================================
+
+Private Const GR_GDIOBJECTS As Long = 0
+Private Const WS_EX_LAYERED As Long = &H80000
+Private Const LWA_ALPHA As Long = &H2
+Private Const WM_NCLBUTTONDOWN As Long = &HA1
+Private Const HTCAPTION As Long = 2
+Private Const ALTERNATE As Long = 1
+Private Const PI As Double = 3.14159265358979
+Private Const GWL_STYLE As Long = -16
+Private Const GWL_EXSTYLE As Long = -20
+Private Const MONITOR_DEFAULTTONEAREST As Long = 2
+
+Private Const WS_CAPTION As Long = &HC00000
+Private Const WS_THICKFRAME As Long = &H40000
+Private Const WS_SYSMENU As Long = &H80000
+
+Private Const WS_EX_DLGMODALFRAME As Long = &H1
+Private Const WS_EX_WINDOWEDGE As Long = &H100
+Private Const WS_EX_CLIENTEDGE As Long = &H200
+Private Const WS_EX_STATICEDGE As Long = &H20000
+
+Private Const SWP_NOSIZE As Long = &H1
+Private Const SWP_NOMOVE As Long = &H2
+Private Const SWP_NOZORDER As Long = &H4
+Private Const SWP_NOACTIVATE As Long = &H10
+Private Const SWP_FRAMECHANGED As Long = &H20
+
+' ==================================================
+' Strukturen
+' ==================================================
+
+Public Type T_FensterStil
+    Stil As Long
+    ExStil As Long
+End Type
+
+' ============================================================
+' Fensterhandle und Prozesszugehörigkeit
+' ============================================================
+
+' Ein temporärer Fenstertitel aus Prozess-ID und Objektadresse
+' ermöglicht die Zuordnung; der Originaltitel wird wiederhergestellt.
+Public Function FensterHandleErmitteln( _
+    ByVal frm As Object) As LongPtr
+    Dim hWnd As LongPtr
+    Dim ProzessID As Long
+    Dim OriginalCaption As String
+    Dim SuchCaption As String
+    Dim CaptionGeaendert As Boolean
+    On Error GoTo Fehler
+    OriginalCaption = frm.Caption
+    ' Eindeutigen Fenstertitel erzeugen
+    SuchCaption = "UF_" & Hex$(GetCurrentProcessId()) & "_" & Hex$(ObjPtr(frm))
+    ' Fenstertitel vorübergehend ändern
+    frm.Caption = SuchCaption
+    CaptionGeaendert = True
+    ' Fenster anhand Klasse und Caption suchen
+    hWnd = FindWindow(StrPtr("ThunderDFrame"), StrPtr(SuchCaption))
+    ' Alternative Fensterklasse berücksichtigen
+    If hWnd = 0 Then
+        hWnd = FindWindow(StrPtr("ThunderXFrame"), StrPtr(SuchCaption))
+    End If
+    ' Ursprünglichen Fenstertitel wiederherstellen
+    frm.Caption = OriginalCaption
+    CaptionGeaendert = False
+    If hWnd = 0 Then Exit Function
+    If Not FensterHandleGueltig(hWnd) Then Exit Function
+    ' Prozesszugehörigkeit überprüfen
+    If GetWindowThreadProcessId(hWnd, ProzessID) = 0 Then
+        Exit Function
+    End If
+    If ProzessID <> GetCurrentProcessId() Then
+        Exit Function
+    End If
+    FensterHandleErmitteln = hWnd
+    Exit Function
+Fehler:
+    Debug.Print "FensterHandleErmitteln: "; Err.Number; " - "; Err.Description
+    On Error Resume Next
+    If CaptionGeaendert Then
+        frm.Caption = OriginalCaption
+    End If
+End Function
+
+Public Function FensterHandleGueltig(ByVal hWnd As LongPtr) As Boolean
+    FensterHandleGueltig = (IsWindow(hWnd) <> 0)
+End Function
+
+' ============================================================
+' Fensterstile und Rahmen
+' ============================================================
+
+Public Function FensterStilErmitteln(ByVal hWnd As LongPtr, Optional ByRef Erfolgreich As Boolean = False) As T_FensterStil
+    Dim Ergebnis As T_FensterStil
+    Erfolgreich = False
+    If Not FensterStilLesen( _
+        hWnd, GWL_STYLE, Ergebnis.Stil) Then Exit Function
+    If Not FensterStilLesen(hWnd, GWL_EXSTYLE, Ergebnis.ExStil) Then Exit Function
+    FensterStilErmitteln = Ergebnis
+    Erfolgreich = True
+End Function
+
+' Null kann ein gültiger Stilwert sein. Deshalb wird der
+' Windows-Fehlercode vor dem Aufruf zurückgesetzt.
+Private Function FensterStilLesen(ByVal hWnd As LongPtr, ByVal Index As Long, ByRef Stil As Long) As Boolean
+    Dim FehlerCode As Long
+    Stil = 0
+    If Not FensterHandleGueltig(hWnd) Then Exit Function
+    SetLastError 0&
+    Stil = GetWindowLong(hWnd, Index)
+    FehlerCode = Err.LastDllError
+    If Stil = 0 And FehlerCode <> 0 Then
+        Debug.Print "GetWindowLong fehlgeschlagen: "; FehlerCode; " | Index: "; Index
+    Else
+        FensterStilLesen = True
+    End If
+End Function
+
+' Null kann ein gültiger vorheriger Stilwert sein.
+' Stilwerte bleiben auch unter 64 Bit 32 Bit breit.
+Private Function FensterStilSchreiben(ByVal hWnd As LongPtr, ByVal Index As Long, ByVal NeuerStil As Long) As Boolean
+    Dim AlterStil As Long
+    Dim FehlerCode As Long
+    If Not FensterHandleGueltig(hWnd) Then Exit Function
+    SetLastError 0&
+    AlterStil = SetWindowLong(hWnd, Index, NeuerStil)
+    FehlerCode = Err.LastDllError
+    If AlterStil = 0 And FehlerCode <> 0 Then
+        Debug.Print "SetWindowLong fehlgeschlagen: "; FehlerCode; " | Index: "; Index
+    Else
+        FensterStilSchreiben = True
+    End If
+End Function
+
+' Ändert nur rahmenbezogene Stilbits; andere Bits bleiben erhalten.
+' Bei Fehlern wird die Wiederherstellung des vorherigen Stils versucht.
+Public Function FensterRahmenAendern(ByVal hWnd As LongPtr, ByVal Anzeigen As Boolean, ByRef Original As T_FensterStil) As Boolean
+    Const MaskeStil As Long = WS_CAPTION Or WS_THICKFRAME Or WS_SYSMENU
+    Const MaskeExStil As Long = WS_EX_DLGMODALFRAME Or WS_EX_WINDOWEDGE Or WS_EX_CLIENTEDGE Or WS_EX_STATICEDGE
+    Dim Stil As Long
+    Dim ExStil As Long
+    Dim AlterStil As Long
+    Dim AlterExStil As Long
+    If Not FensterStilLesen(hWnd, GWL_STYLE, AlterStil) Then Exit Function
+    If Not FensterStilLesen(hWnd, GWL_EXSTYLE, AlterExStil) Then Exit Function
+    Stil = AlterStil And Not MaskeStil
+    ExStil = AlterExStil And Not MaskeExStil
+    If Anzeigen Then
+        Stil = Stil Or (Original.Stil And MaskeStil)
+        ExStil = ExStil Or (Original.ExStil And MaskeExStil)
+    End If
+    If Stil <> AlterStil Then
+        If Not FensterStilSchreiben(hWnd, GWL_STYLE, Stil) Then Exit Function
+    End If
+    If ExStil <> AlterExStil Then
+        If Not FensterStilSchreiben(hWnd, GWL_EXSTYLE, ExStil) Then
+            FensterStilSchreiben hWnd, GWL_STYLE, AlterStil
+            FensterRahmenAktualisieren hWnd
+            Exit Function
+        End If
+    End If
+    If Not FensterRahmenAktualisieren(hWnd) Then
+        ' Wiederherstellung versuchen
+        FensterStilSchreiben hWnd, GWL_STYLE, AlterStil
+        FensterStilSchreiben hWnd, GWL_EXSTYLE, AlterExStil
+        FensterRahmenAktualisieren hWnd
+        Exit Function
+    End If
+    FensterRahmenAendern = True
+End Function
+
+Private Function FensterRahmenAktualisieren(ByVal hWnd As LongPtr) As Boolean
+    Dim FehlerCode As Long
+    If Not FensterHandleGueltig(hWnd) Then Exit Function
+    If SetWindowPos(hWnd, 0, 0, 0, 0, 0, _
+                    SWP_NOMOVE Or _
+                    SWP_NOSIZE Or _
+                    SWP_NOZORDER Or _
+                    SWP_NOACTIVATE Or _
+                    SWP_FRAMECHANGED) = 0 Then
+        FehlerCode = Err.LastDllError
+        Debug.Print "SetWindowPos fehlgeschlagen: "; FehlerCode
+    Else
+        FensterRahmenAktualisieren = True
+    End If
+End Function
+
+' ============================================================
+' Fensterabmessungen und Positionierung
+' ============================================================
+
+' GetWindowRect liefert Fensterkoordinaten, die abhängig vom
+' DPI-Modus des Prozesses virtualisiert sein können.
+Public Function FensterGroesseErmitteln( _
+    ByVal hWnd As LongPtr, _
+    ByRef Breite As Long, _
+    ByRef Hoehe As Long) As Boolean
+    Dim R As RECT
+    Dim FehlerCode As Long
+    Breite = 0
+    Hoehe = 0
+    If Not FensterHandleGueltig(hWnd) Then Exit Function
+    If GetWindowRect(hWnd, R) = 0 Then
+        FehlerCode = Err.LastDllError
+        Debug.Print "GetWindowRect fehlgeschlagen: "; FehlerCode
+        Exit Function
+    End If
+    Breite = R.Right - R.Left
+    Hoehe = R.Bottom - R.Top
+    FensterGroesseErmitteln = (Breite > 0 And Hoehe > 0)
+End Function
+
+' Bevorzugt rechts, ersatzweise links neben der Steuerung.
+' Der Monitor-Arbeitsbereich dient als Begrenzung; negative
+' Koordinaten sind zulässig. Die Fenstergröße bleibt unverändert.
+Public Function FensterNebenFensterPositionieren( _
+    ByVal hWndSteuerung As LongPtr, _
+    ByVal hWndDemo As LongPtr, _
+    Optional ByVal Abstand As Long = 25) As Boolean
+    Dim hMonitor As LongPtr
+    Dim MI As MONITORINFO
+    Dim RSteuerung As RECT
+    Dim RDemo As RECT
+    Dim w As Long
+    Dim h As Long
+    Dim X As Long
+    Dim Y As Long
+    Dim FehlerCode As Long
+    If Not FensterHandleGueltig(hWndSteuerung) Then Exit Function
+    If Not FensterHandleGueltig(hWndDemo) Then Exit Function
+    hMonitor = MonitorFromWindow(hWndSteuerung, MONITOR_DEFAULTTONEAREST)
+    If hMonitor = 0 Then Exit Function
+    MI.cbSize = LenB(MI)
+    If GetMonitorInfo(hMonitor, MI) = 0 Then
+        FehlerCode = Err.LastDllError
+        Debug.Print "GetMonitorInfo fehlgeschlagen: "; FehlerCode
+        Exit Function
+    End If
+    If GetWindowRect(hWndSteuerung, RSteuerung) = 0 Then
+        Exit Function
+    End If
+    If GetWindowRect(hWndDemo, RDemo) = 0 Then
+        Exit Function
+    End If
+    w = RDemo.Right - RDemo.Left
+    h = RDemo.Bottom - RDemo.Top
+    If w <= 0 Or h <= 0 Then Exit Function
+    ' Zunächst rechts neben der Steuerung
+    X = RSteuerung.Right + Abstand
+    ' Vertikal mittig zur Steuerung
+    Y = RSteuerung.Top + _
+        ((RSteuerung.Bottom - RSteuerung.Top) - h) \ 2
+    ' Rechts nicht genügend Platz?
+    If X + w > MI.rcWork.Right Then
+        X = RSteuerung.Left - Abstand - w
+    End If
+    ' Horizontal auf Arbeitsbereich begrenzen
+    If X + w > MI.rcWork.Right Then
+        X = MI.rcWork.Right - w
+    End If
+    If X < MI.rcWork.Left Then
+        X = MI.rcWork.Left
+    End If
+    ' Vertikal auf Arbeitsbereich begrenzen
+    If Y + h > MI.rcWork.Bottom Then
+        Y = MI.rcWork.Bottom - h
+    End If
+    If Y < MI.rcWork.Top Then
+        Y = MI.rcWork.Top
+    End If
+    If SetWindowPos(hWndDemo, 0, X, Y, 0, 0, _
+                    SWP_NOSIZE Or _
+                    SWP_NOZORDER Or _
+                    SWP_NOACTIVATE) = 0 Then
+        FehlerCode = Err.LastDllError
+        Debug.Print "Positionierung fehlgeschlagen: "; FehlerCode
+    Else
+        FensterNebenFensterPositionieren = True
+    End If
+End Function
+
+' Windows übernimmt die Verschiebung über eine simulierte
+' Mausaktion im Titelleistenbereich. Kein Timer erforderlich.
+Public Sub FensterVerschieben(ByVal hWnd As LongPtr)
+    If Not FensterHandleGueltig(hWnd) Then Exit Sub
+    ReleaseCapture
+    SendMessage hWnd, WM_NCLBUTTONDOWN, HTCAPTION, 0
+End Sub
+
+' ============================================================
+' Geometrie und Fensterregionen
+' ============================================================
+
+Public Function FensterFormAendern( _
+    ByVal hWnd As LongPtr, _
+    ByVal Form As E_FensterForm, _
+    Optional ByVal Eckpunkte As Long = 6, _
+    Optional ByVal Drehwinkel As Double = 0, _
+    Optional ByVal Innenradius As Long = 45) As Boolean
+    Dim w As Long
+    Dim h As Long
+    Dim d As Long
+    Dim X As Long
+    Dim Y As Long
+    Dim Rundung As Long
+    Dim EllipsenHoehe As Long
+    Dim hRgn As LongPtr
+    If Not FensterGroesseErmitteln(hWnd, w, h) Then Exit Function
+    Select Case Form
+        Case ffRechteck
+            hRgn = CreateRectRgn(0, 0, w, h)
+        Case ffAbgerundet
+            Rundung = Application.Min(w, h) \ 3
+            hRgn = CreateRoundRectRgn(0, 0, w, h, Rundung, Rundung)
+        Case ffKreis
+            d = Application.Min(w, h)
+            X = (w - d) \ 2
+            Y = (h - d) \ 2
+            hRgn = CreateEllipticRgn(X, Y, X + d, Y + d)
+        Case ffEllipse
+            EllipsenHoehe = h * 2 \ 3
+            Y = (h - EllipsenHoehe) \ 2
+            hRgn = CreateEllipticRgn(0, Y, w, Y + EllipsenHoehe)
+        Case ffDreieck
+            hRgn = PolygonErstellen(w, h, 3, Drehwinkel)
+        Case ffRaute
+            hRgn = PolygonErstellen(w, h, 4, Drehwinkel)
+        Case ffFuenfeck
+            hRgn = PolygonErstellen(w, h, 5, Drehwinkel)
+        Case ffSechseck
+            hRgn = PolygonErstellen(w, h, 6, Drehwinkel)
+        Case ffAchteck
+            hRgn = PolygonErstellen(w, h, 8, Drehwinkel)
+        Case ffVieleck
+            hRgn = PolygonErstellen(w, h, Eckpunkte, Drehwinkel)
+        Case ffStern
+            hRgn = SternErstellen(w, h, Eckpunkte, Innenradius, Drehwinkel)
+        Case ffHerz
+            hRgn = HerzErstellen(w, h, Drehwinkel)
+    End Select
+    FensterFormAendern = FensterRegionSetzen(hWnd, hRgn)
+End Function
+
+' Regelmäßige Eckpunkte mit gleichmäßigen Winkelabständen.
+Private Function PolygonErstellen( _
+    ByVal Breite As Long, _
+    ByVal Hoehe As Long, _
+    ByVal Eckpunkte As Long, _
+    Optional ByVal Drehwinkel As Double = 0) As LongPtr
+    Dim pts() As POINTAPI
+    Dim MittelpunktX As Double
+    Dim MittelpunktY As Double
+    Dim Radius As Double
+    Dim Winkel As Double
+    Dim WinkelSchritt As Double
+    Dim StartWinkel As Double
+    Dim i As Long
+    If Eckpunkte < 3 Or Eckpunkte > 100 Then Exit Function
+    If Breite < 2 Or Hoehe < 2 Then Exit Function
+    ReDim pts(0 To Eckpunkte - 1)
+    ' Mittelpunkt und Radius
+    MittelpunktX = Breite / 2
+    MittelpunktY = Hoehe / 2
+    Radius = (Application.Min(Breite, Hoehe) - 2) / 2
+    ' Winkelberechnung im Bogenmaß
+    WinkelSchritt = 2 * PI / Eckpunkte
+    StartWinkel = (Drehwinkel - 90) * PI / 180
+    ' Eckpunkte berechnen
+    For i = 0 To Eckpunkte - 1
+        Winkel = StartWinkel + i * WinkelSchritt
+        pts(i).X = CLng(MittelpunktX + Radius * Cos(Winkel))
+        pts(i).Y = CLng(MittelpunktY + Radius * Sin(Winkel))
+    Next i
+    ' Polygonregion erstellen
+    PolygonErstellen = CreatePolygonRgn(pts(0), Eckpunkte, ALTERNATE)
+End Function
+
+' Abwechselnde Außen- und Innenpunkte; zwei Punkte je Zacke.
+Private Function SternErstellen( _
+    ByVal Breite As Long, _
+    ByVal Hoehe As Long, _
+    ByVal Zacken As Long, _
+    ByVal InnenradiusProzent As Long, _
+    Optional ByVal Drehwinkel As Double = 0) As LongPtr
+    Dim pts() As POINTAPI
+    Dim MittelpunktX As Double
+    Dim MittelpunktY As Double
+    Dim Aussenradius As Double
+    Dim Innenradius As Double
+    Dim Radius As Double
+    Dim Winkel As Double
+    Dim WinkelSchritt As Double
+    Dim StartWinkel As Double
+    Dim Anzahl As Long
+    Dim i As Long
+    If Zacken < 3 Or Zacken > 30 Then Exit Function
+    If InnenradiusProzent < 10 Or InnenradiusProzent > 90 Then Exit Function
+    If Breite < 2 Or Hoehe < 2 Then Exit Function
+    Anzahl = Zacken * 2
+    ReDim pts(0 To Anzahl - 1)
+    MittelpunktX = Breite / 2
+    MittelpunktY = Hoehe / 2
+    Aussenradius = (Application.Min(Breite, Hoehe) - 2) / 2
+    Innenradius = Aussenradius * InnenradiusProzent / 100
+    WinkelSchritt = 2 * PI / Anzahl
+    StartWinkel = (Drehwinkel - 90) * PI / 180
+    For i = 0 To Anzahl - 1
+        Winkel = StartWinkel + i * WinkelSchritt
+        If i Mod 2 = 0 Then
+            Radius = Aussenradius
+        Else
+            Radius = Innenradius
+        End If
+        pts(i).X = CLng(MittelpunktX + Radius * Cos(Winkel))
+        pts(i).Y = CLng(MittelpunktY + Radius * Sin(Winkel))
+    Next i
+    SternErstellen = CreatePolygonRgn(pts(0), Anzahl, ALTERNATE)
+End Function
+
+' Parametrische Herzkurve, zentriert, skaliert und gedreht.
+Private Function HerzErstellen( _
+    ByVal Breite As Long, _
+    ByVal Hoehe As Long, _
+    Optional ByVal Drehwinkel As Double = 0) As LongPtr
+    Const Anzahl As Long = 360
+    Dim pts(0 To Anzahl - 1) As POINTAPI
+    Dim X(0 To Anzahl - 1) As Double
+    Dim Y(0 To Anzahl - 1) As Double
+    Dim MinX As Double, MaxX As Double
+    Dim MinY As Double, MaxY As Double
+    Dim MitteX As Double
+    Dim MitteY As Double
+    Dim MittelpunktX As Double
+    Dim MittelpunktY As Double
+    Dim Radius As Double
+    Dim MaxRadius As Double
+    Dim Faktor As Double
+    Dim Winkel As Double
+    Dim CosW As Double
+    Dim SinW As Double
+    Dim t As Double
+    Dim px As Double
+    Dim py As Double
+    Dim i As Long
+    If Breite < 2 Or Hoehe < 2 Then Exit Function
+    ' Herzkurve berechnen
+    For i = 0 To Anzahl - 1
+        t = 2 * PI * i / Anzahl
+        X(i) = 16 * Sin(t) ^ 3
+        Y(i) = -(13 * Cos(t) - 5 * Cos(2 * t) - 2 * Cos(3 * t) - Cos(4 * t))
+        If i = 0 Then
+            MinX = X(i): MaxX = X(i)
+            MinY = Y(i): MaxY = Y(i)
+        Else
+            If X(i) < MinX Then MinX = X(i)
+            If X(i) > MaxX Then MaxX = X(i)
+            If Y(i) < MinY Then MinY = Y(i)
+            If Y(i) > MaxY Then MaxY = Y(i)
+        End If
+    Next i
+    ' Mittelpunkt der Herzkurve
+    MitteX = (MinX + MaxX) / 2
+    MitteY = (MinY + MaxY) / 2
+    ' Größten Abstand vom Mittelpunkt ermitteln
+    For i = 0 To Anzahl - 1
+        px = X(i) - MitteX
+        py = Y(i) - MitteY
+        Radius = Sqr(px ^ 2 + py ^ 2)
+        If Radius > MaxRadius Then MaxRadius = Radius
+    Next i
+    If MaxRadius = 0 Then Exit Function
+    ' Einheitliche Skalierung für alle Drehwinkel
+    Faktor = (Application.Min(Breite, Hoehe) - 2) / (2 * MaxRadius)
+    MittelpunktX = Breite / 2
+    MittelpunktY = Hoehe / 2
+    Winkel = Drehwinkel * PI / 180
+    CosW = Cos(Winkel)
+    SinW = Sin(Winkel)
+    ' Skalieren, drehen und positionieren
+    For i = 0 To Anzahl - 1
+        px = (X(i) - MitteX) * Faktor
+        py = (Y(i) - MitteY) * Faktor
+        pts(i).X = CLng(MittelpunktX + px * CosW - py * SinW)
+        pts(i).Y = CLng(MittelpunktY + px * SinW + py * CosW)
+    Next i
+    HerzErstellen = CreatePolygonRgn(pts(0), Anzahl, ALTERNATE)
+End Function
+
+' Bei erfolgreichem SetWindowRgn übernimmt Windows die Region.
+' Danach darf VBA das Handle nicht mehr freigeben.
+' Bei Fehlschlag bleibt die Freigabe Aufgabe dieses Codes.
+Private Function FensterRegionSetzen(ByVal hWnd As LongPtr, ByVal hRgn As LongPtr) As Boolean
+    If hRgn = 0 Then
+        Debug.Print "FensterRegionSetzen: Keine Region erzeugt."
+        Exit Function
+    End If
+    If FensterHandleGueltig(hWnd) Then
+        If SetWindowRgn(hWnd, hRgn, 1&) <> 0 Then
+            ' Windows besitzt jetzt die Region
+            FensterRegionSetzen = True
+        Else
+            Debug.Print "SetWindowRgn fehlgeschlagen."
+        End If
+    Else
+        Debug.Print "FensterRegionSetzen: Ungültiges Handle."
+    End If
+    ' Nur bei fehlgeschlagener Übergabe selbst löschen
+    If Not FensterRegionSetzen Then
+        If DeleteObject(hRgn) = 0 Then
+            Debug.Print "DeleteObject fehlgeschlagen."
+        End If
+    End If
+End Function
+
+' ============================================================
+' Transparenz
+' ============================================================
+
+Public Function FensterDeckkraftAendern(ByVal hWnd As LongPtr, ByVal Deckkraft As Long) As Boolean
+    Dim ExStil As Long
+    Dim Alpha As Byte
+    Dim FehlerCode As Long
+    If Deckkraft < 20 Or Deckkraft > 100 Then Exit Function
+    If Not FensterStilLesen(hWnd, GWL_EXSTYLE, ExStil) Then Exit Function
+    If (ExStil And WS_EX_LAYERED) = 0 Then
+        If Not FensterStilSchreiben(hWnd, GWL_EXSTYLE, ExStil Or WS_EX_LAYERED) Then
+            Exit Function
+        End If
+    End If
+    Alpha = CByte(Deckkraft * 255 / 100)
+    If SetLayeredWindowAttributes(hWnd, 0&, Alpha, LWA_ALPHA) = 0 Then
+        FehlerCode = Err.LastDllError
+        Debug.Print "SetLayeredWindowAttributes fehlgeschlagen: "; FehlerCode
+    Else
+        FensterDeckkraftAendern = True
+    End If
+End Function
+
+' ============================================================
+' Ressourcendiagnose
+' ============================================================
+
+' Anzahl der GDI-Objekte des aktuellen Excel-Prozesses.
+' Der Pseudohandle von GetCurrentProcess muss nicht geschlossen werden.
+Public Function GDIObjekteErmitteln() As Long
+    GDIObjekteErmitteln = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)
+End Function
+
+' frmDemo
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' ============================================================
+' Excel-VSTO-Toolbox | Geometrische UserForms
+' Modul: frmDemo
+' Windows / VBA7; getestet mit Excel 365 (64 Bit).
+' ============================================================
+Private m_hWnd As LongPtr
+Private m_OriginalStil As T_FensterStil
+Private m_RahmenOffen As Boolean
+Private m_RegionOffen As Boolean
+Private m_FarbeOffen As Boolean
+Private m_DeckkraftOffen As Boolean
+Private m_RahmenAnzeigen As Boolean
+Private m_Form As E_FensterForm
+Private m_Eckpunkte As Long
+Private m_Drehwinkel As Double
+Private m_Innenradius As Long
+Private m_Verschieben As Boolean
+Private m_Farbe As Long
+Private m_Deckkraft As Long
+Private m_hWndSteuerung As LongPtr
+Private m_AnwendungAktiv As Boolean
+
+' ============================================================
+' UserForm-Lebenszyklus
+' ============================================================
+
+Private Sub UserForm_Initialize()
+    m_RahmenAnzeigen = True
+    m_Form = ffRechteck
+    m_Eckpunkte = 6
+    m_Drehwinkel = 0
+    m_Innenradius = 45
+    m_Verschieben = True
+    m_Farbe = Me.BackColor
+    m_Deckkraft = 100
+End Sub
+
+' Bei modeless angezeigten UserForms kann Show vor Activate
+' zurückkehren. Handle, Originalstil und erste Positionierung
+' werden deshalb hier ermittelt bzw. angewendet.
+Private Sub UserForm_Activate()
+    Dim Erfolgreich As Boolean
+    If Not FensterHandleGueltig(m_hWnd) Then
+        m_hWnd = FensterHandleErmitteln(Me)
+        If m_hWnd = 0 Then
+            Debug.Print "Fensterhandle nicht gefunden!"
+            Exit Sub
+        End If
+        m_OriginalStil = FensterStilErmitteln(m_hWnd, Erfolgreich)
+        If Not Erfolgreich Then
+            Debug.Print "Ursprünglicher Fensterstil nicht ermittelt!"
+            m_hWnd = 0
+            Exit Sub
+        End If
+        EinstellungenNeuAnwenden
+        DemoPositionieren
+    End If
+End Sub
+
+Private Sub UserForm_Terminate()
+    m_hWnd = 0
+    m_RahmenOffen = False
+    m_RegionOffen = False
+    m_FarbeOffen = False
+    m_DeckkraftOffen = False
+End Sub
+
+' ============================================================
+' Einstellungsverwaltung
+' ============================================================
+' Nur formabhängig relevante Änderungen lösen eine neue Region aus.
+Public Sub EinstellungenSetzen( _
+    ByVal Rahmen As Boolean, _
+    ByVal Form As E_FensterForm, _
+    ByVal Eckpunkte As Long, _
+    ByVal Drehwinkel As Double, _
+    ByVal Innenradius As Long, _
+    ByVal Verschieben As Boolean, _
+    ByVal Farbe As Long, _
+    ByVal Deckkraft As Long)
+    Dim RahmenGeaendert As Boolean
+    Dim RegionGeaendert As Boolean
+    Dim FarbeGeaendert As Boolean
+    Dim DeckkraftGeaendert As Boolean
+    ' Änderungen vor dem Speichern ermitteln
+    RahmenGeaendert = (m_RahmenAnzeigen <> Rahmen)
+    RegionGeaendert = (m_Form <> Form)
+    Select Case Form
+        Case ffVieleck
+            RegionGeaendert = RegionGeaendert Or (m_Eckpunkte <> Eckpunkte) Or (m_Drehwinkel <> Drehwinkel)
+        Case ffStern
+            RegionGeaendert = RegionGeaendert Or _
+                             (m_Eckpunkte <> Eckpunkte) Or _
+                             (m_Drehwinkel <> Drehwinkel) Or _
+                             (m_Innenradius <> Innenradius)
+        Case ffDreieck, ffRaute, ffFuenfeck, ffSechseck, ffAchteck, ffHerz
+            RegionGeaendert = RegionGeaendert Or (m_Drehwinkel <> Drehwinkel)
+    End Select
+    FarbeGeaendert = (m_Farbe <> Farbe)
+    DeckkraftGeaendert = (m_Deckkraft <> Deckkraft)
+    ' Bei Rahmenänderung auch Region aktualisieren
+    RegionGeaendert = RegionGeaendert Or RahmenGeaendert
+    ' Neue Einstellungen speichern
+    m_RahmenAnzeigen = Rahmen
+    m_Form = Form
+    m_Eckpunkte = Eckpunkte
+    m_Drehwinkel = Drehwinkel
+    m_Innenradius = Innenradius
+    m_Verschieben = Verschieben
+    m_Farbe = Farbe
+    m_Deckkraft = Deckkraft
+    ' Nur erforderliche Aktualisierungen durchführen
+    m_RahmenOffen = m_RahmenOffen Or RahmenGeaendert
+    m_RegionOffen = m_RegionOffen Or RegionGeaendert
+    m_FarbeOffen = m_FarbeOffen Or FarbeGeaendert
+    m_DeckkraftOffen = m_DeckkraftOffen Or DeckkraftGeaendert
+    EinstellungenAnwenden
+End Sub
+
+Public Sub EinstellungenNeuAnwenden()
+    m_RahmenOffen = True
+    m_RegionOffen = True
+    m_FarbeOffen = True
+    m_DeckkraftOffen = True
+    EinstellungenAnwenden
+End Sub
+
+' Nur offene Einstellungsbereiche aktualisieren. Statusflags
+' werden erst nach Erfolg zurückgesetzt. Fehler bleiben offen.
+' Die Ereignissperre verhindert rekursive Aufrufe durch Resize.
+Private Sub EinstellungenAnwenden()
+    Dim Bereich As String
+    If m_AnwendungAktiv Then Exit Sub
+    On Error GoTo Fehler
+    If m_hWnd = 0 Then Exit Sub
+    If Not FensterHandleGueltig(m_hWnd) Then Exit Sub
+    m_AnwendungAktiv = True
+    If m_FarbeOffen Then
+        Bereich = "Farbe"
+        Me.BackColor = m_Farbe
+        m_FarbeOffen = False
+    End If
+    If m_RahmenOffen Then
+        Bereich = "Rahmen"
+        ' Region nach Rahmenänderung erneut anwenden
+        m_RegionOffen = True
+        If FensterRahmenAendern( _
+            m_hWnd, m_RahmenAnzeigen, m_OriginalStil) Then
+            m_RahmenOffen = False
+        Else
+            Debug.Print "Aktualisierung offen: Rahmen"
+        End If
+    End If
+    ' Region erst nach erfolgreicher Rahmenaktualisierung
+    If m_RegionOffen And Not m_RahmenOffen Then
+        Bereich = "Region"
+        If FensterFormAendern( _
+            m_hWnd, _
+            m_Form, _
+            m_Eckpunkte, _
+            m_Drehwinkel, _
+            m_Innenradius) Then
+            m_RegionOffen = False
+        Else
+            Debug.Print "Aktualisierung offen: Region"
+        End If
+    End If
+    If m_DeckkraftOffen Then
+        Bereich = "Deckkraft"
+        If FensterDeckkraftAendern(m_hWnd, m_Deckkraft) Then
+            m_DeckkraftOffen = False
+        Else
+            Debug.Print "Aktualisierung offen: Deckkraft"
+        End If
+    End If
+    m_AnwendungAktiv = False
+    Exit Sub
+Fehler:
+    m_AnwendungAktiv = False
+    Debug.Print "frmDemo.EinstellungenAnwenden"
+    Debug.Print "Bereich: "; Bereich
+    Debug.Print "Fehler:  "; Err.Number; " - "; Err.Description
+End Sub
+
+' ============================================================
+' Positionierung
+' ============================================================
+
+Public Sub SteuerungSetzen(ByVal hWnd As LongPtr)
+    m_hWndSteuerung = hWnd
+End Sub
+
+' Nach der Positionierung die Region bei geänderten Abmessungen
+' erneut berechnen (z. B. bei einem Monitorwechsel).
+Public Sub DemoPositionieren()
+    Dim BreiteVorher As Long
+    Dim HoeheVorher As Long
+    Dim BreiteNachher As Long
+    Dim HoeheNachher As Long
+    If Not FensterHandleGueltig(m_hWnd) Then Exit Sub
+    If Not FensterHandleGueltig(m_hWndSteuerung) Then Exit Sub
+    If Not FensterGroesseErmitteln(m_hWnd, BreiteVorher, HoeheVorher) Then Exit Sub
+    If Not FensterNebenFensterPositionieren(m_hWndSteuerung, m_hWnd) Then
+        Debug.Print "Positionierung fehlgeschlagen!"
+        Exit Sub
+    End If
+    If Not FensterGroesseErmitteln(m_hWnd, BreiteNachher, HoeheNachher) Then Exit Sub
+    If BreiteVorher <> BreiteNachher Or HoeheVorher <> HoeheNachher Then
+        m_RegionOffen = True
+        EinstellungenAnwenden
+    End If
+End Sub
+
+' ============================================================
+' Fensterereignisse
+' ============================================================
+' Windows übernimmt die Verschiebung. Anschließend werden
+' geänderte Fensterabmessungen berücksichtigt.
+Private Sub UserForm_MouseDown( _
+    ByVal Button As Integer, _
+    ByVal Shift As Integer, _
+    ByVal X As Single, _
+    ByVal Y As Single)
+    Const MAUSTASTE_LINKS As Integer = 1
+    Dim BreiteVorher As Long
+    Dim HoeheVorher As Long
+    Dim BreiteNachher As Long
+    Dim HoeheNachher As Long
+    If Button <> MAUSTASTE_LINKS Then Exit Sub
+    If Not m_Verschieben Then Exit Sub
+    If Not FensterGroesseErmitteln(m_hWnd, BreiteVorher, HoeheVorher) Then Exit Sub
+    FensterVerschieben m_hWnd
+    If Not FensterGroesseErmitteln(m_hWnd, BreiteNachher, HoeheNachher) Then Exit Sub
+    If BreiteVorher <> BreiteNachher Or HoeheVorher <> HoeheNachher Then
+        m_RegionOffen = True
+        EinstellungenAnwenden
+    End If
+End Sub
+
+' Region als offen markieren; die zentrale Ereignissperre
+' verhindert einen rekursiven Aktualisierungsaufruf.
+Private Sub UserForm_Resize()
+    If m_hWnd = 0 Then Exit Sub
+    m_RegionOffen = True
+    EinstellungenAnwenden
+End Sub
+
+' frmSteuerung
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' ============================================================
+' Excel-VSTO-Toolbox | Geometrische UserForms
+' Modul: frmSteuerung
+' Windows / VBA7; getestet mit Excel 365 (64 Bit).
+' ============================================================
+Private m_Aktualisierung As Boolean
+Private m_VieleckEcken As Long
+Private m_SternZacken As Long
+' ============================================================
+' Initialisierung
+' ============================================================
+Private Sub UserForm_Initialize()
+    On Error GoTo Fehler
+    m_Aktualisierung = True
+    m_VieleckEcken = 6
+    m_SternZacken = 5
+    With Me.spnEckpunkte
+        .Min = 3
+        .Max = 100
+        .SmallChange = 1
+        .Value = m_VieleckEcken
+    End With
+    Me.txtEckpunkte.Value = Me.spnEckpunkte.Value
+    With Me.scrDrehwinkel
+        .Min = 0
+        .Max = 360
+        .SmallChange = 1
+        .LargeChange = 15
+        .Value = 0
+    End With
+    Me.txtDrehwinkel.Value = Me.scrDrehwinkel.Value & "°"
+    With Me.spnInnenradius
+        .Min = 10
+        .Max = 90
+        .SmallChange = 1
+        .Value = 45
+    End With
+    Me.txtInnenradius.Value = Me.spnInnenradius.Value & "%"
+    With Me.cboForm
+        .Clear
+        .AddItem "Rechteck"
+        .AddItem "Abgerundetes Rechteck"
+        .AddItem "Kreis"
+        .AddItem "Ellipse"
+        .AddItem "Dreieck"
+        .AddItem "Raute"
+        .AddItem "Fünfeck"
+        .AddItem "Sechseck"
+        .AddItem "Achteck"
+        .AddItem "Beliebiges Vieleck"
+        .AddItem "Stern"
+        .AddItem "Herz"
+        .ListIndex = ffRechteck
+    End With
+    FarbenInitialisieren
+    With Me.scrDeckkraft
+        .Min = 20
+        .Max = 100
+        .SmallChange = 1
+        .LargeChange = 10
+        .Value = 100
+    End With
+    Me.txtDeckkraft.Value = Me.scrDeckkraft.Value & "%"
+    SteuerelementeAktualisieren
+    m_Aktualisierung = False
+    Exit Sub
+Fehler:
+    m_Aktualisierung = False
+    Debug.Print "frmSteuerung.UserForm_Initialize: "; Err.Number; " - "; Err.Description
+    Err.Raise Err.Number, "frmSteuerung.UserForm_Initialize", Err.Description
+End Sub
+
+' ============================================================
+' Demo starten und beenden
+' ============================================================
+
+Private Sub cmdDemo_Click()
+    Dim hWndSteuerung As LongPtr
+    On Error GoTo Fehler
+    hWndSteuerung = FensterHandleErmitteln(Me)
+    With frmDemo
+        .SteuerungSetzen hWndSteuerung
+        If Not .Visible Then
+            ' Vorläufige Startposition
+            .StartUpPosition = 0
+            .Left = Me.Left + Me.Width + 20
+            .Top = Me.Top
+        End If
+        .EinstellungenSetzen _
+            Me.chkRahmen.Value, _
+            Me.cboForm.ListIndex, _
+            Me.spnEckpunkte.Value, _
+            Me.scrDrehwinkel.Value, _
+            Me.spnInnenradius.Value, _
+            Me.chkVerschieben.Value, _
+            FarbeErmitteln(), _
+            Me.scrDeckkraft.Value
+        If Not .Visible Then
+            ' Positionierung erfolgt in UserForm_Activate
+            .Show vbModeless
+        Else
+            .DemoPositionieren
+            .EinstellungenNeuAnwenden
+        End If
+    End With
+    Exit Sub
+Fehler:
+    Debug.Print "frmSteuerung.cmdDemo_Click: "; Err.Number; " - "; Err.Description
+End Sub
+
+Private Sub cmdSchliessen_Click()
+    Unload Me
+End Sub
+
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    Dim frm As Object
+    On Error GoTo Fehler
+    For Each frm In VBA.UserForms
+        If frm.Name = "frmDemo" Then
+            Unload frm
+            Exit For
+        End If
+    Next frm
+    ThisWorkbook.Worksheets(1).Activate
+    Exit Sub
+Fehler:
+    Debug.Print "frmSteuerung.UserForm_QueryClose: "; Err.Number; " - "; Err.Description
+    Cancel = True
+End Sub
+
+' ============================================================
+' Geometrische Einstellungen
+' ============================================================
+
+Private Sub cboForm_Change()
+    If m_Aktualisierung Then Exit Sub
+    On Error GoTo Fehler
+    m_Aktualisierung = True
+    SteuerelementeAktualisieren
+    m_Aktualisierung = False
+    EinstellungenUebertragen
+    Exit Sub
+Fehler:
+    m_Aktualisierung = False
+    Debug.Print "frmSteuerung.cboForm_Change: "; Err.Number; " - "; Err.Description
+End Sub
+
+Private Sub spnEckpunkte_Change()
+    If m_Aktualisierung Then Exit Sub
+    Me.txtEckpunkte.Value = Me.spnEckpunkte.Value
+    Select Case Me.cboForm.ListIndex
+        Case ffVieleck
+            m_VieleckEcken = Me.spnEckpunkte.Value
+        Case ffStern
+            m_SternZacken = Me.spnEckpunkte.Value
+    End Select
+    EinstellungenUebertragen
+End Sub
+
+Private Sub spnInnenradius_Change()
+    If m_Aktualisierung Then Exit Sub
+    Me.txtInnenradius.Value = Me.spnInnenradius.Value & "%"
+    EinstellungenUebertragen
+End Sub
+
+Private Sub scrDrehwinkel_Change()
+    DrehwinkelAktualisieren
+End Sub
+
+Private Sub scrDrehwinkel_Scroll()
+    DrehwinkelAktualisieren
+End Sub
+
+Private Sub cmdWinkelReset_Click()
+    Me.scrDrehwinkel.Value = 0
+End Sub
+
+Private Sub DrehwinkelAktualisieren()
+    If m_Aktualisierung Then Exit Sub
+    Me.txtDrehwinkel.Value = Me.scrDrehwinkel.Value & "°"
+    EinstellungenUebertragen
+End Sub
+
+' ============================================================
+' Darstellung und Bedienung
+' ============================================================
+
+Private Sub chkRahmen_Click()
+    EinstellungenUebertragen
+End Sub
+
+Private Sub chkVerschieben_Click()
+    EinstellungenUebertragen
+End Sub
+
+Private Sub cboFarbe_Change()
+    If m_Aktualisierung Then Exit Sub
+    If Me.cboFarbe.ListIndex < 0 Then Exit Sub
+    Me.lblFarbVorschau.BackColor = FarbeErmitteln()
+    EinstellungenUebertragen
+End Sub
+
+Private Sub scrDeckkraft_Change()
+    DeckkraftAktualisieren
+End Sub
+
+Private Sub scrDeckkraft_Scroll()
+    DeckkraftAktualisieren
+End Sub
+
+Private Sub cmdDeckkraftReset_Click()
+    Me.scrDeckkraft.Value = 100
+End Sub
+
+Private Sub DeckkraftAktualisieren()
+    If m_Aktualisierung Then Exit Sub
+    Me.txtDeckkraft.Value = Me.scrDeckkraft.Value & "%"
+    EinstellungenUebertragen
+End Sub
+
+' ============================================================
+' Steuerelemente und Datenübertragung
+' ============================================================
+
+' Nur relevante Steuerelemente aktivieren. Vieleck-Ecken und
+' Sternzacken werden getrennt gespeichert.
+Private Sub SteuerelementeAktualisieren()
+    Dim EckpunkteAktiv As Boolean
+    Dim DrehwinkelAktiv As Boolean
+    Dim InnenradiusAktiv As Boolean
+    Select Case Me.cboForm.ListIndex
+        Case ffVieleck
+            EckpunkteAktiv = True
+            DrehwinkelAktiv = True
+            Me.lblEckpunkte.Caption = "Anzahl Eckpunkte"
+            With Me.spnEckpunkte
+                .Max = 100
+                .Value = m_VieleckEcken
+            End With
+        Case ffStern
+            EckpunkteAktiv = True
+            DrehwinkelAktiv = True
+            InnenradiusAktiv = True
+            Me.lblEckpunkte.Caption = "Anzahl Zacken"
+            With Me.spnEckpunkte
+                .Value = m_SternZacken
+                .Max = 30
+            End With
+        Case ffDreieck, ffRaute, ffFuenfeck, ffSechseck, ffAchteck, ffHerz
+            DrehwinkelAktiv = True
+            Me.lblEckpunkte.Caption = "Anzahl Eckpunkte"
+        Case Else
+            Me.lblEckpunkte.Caption = "Anzahl Eckpunkte"
+    End Select
+    Me.txtEckpunkte.Value = Me.spnEckpunkte.Value
+    Me.lblEckpunkte.Enabled = EckpunkteAktiv
+    Me.txtEckpunkte.Enabled = EckpunkteAktiv
+    Me.spnEckpunkte.Enabled = EckpunkteAktiv
+    Me.lblDrehwinkel.Enabled = DrehwinkelAktiv
+    Me.txtDrehwinkel.Enabled = DrehwinkelAktiv
+    Me.scrDrehwinkel.Enabled = DrehwinkelAktiv
+    Me.cmdWinkelReset.Enabled = DrehwinkelAktiv
+    Me.lblInnenradius.Enabled = InnenradiusAktiv
+    Me.txtInnenradius.Enabled = InnenradiusAktiv
+    Me.spnInnenradius.Enabled = InnenradiusAktiv
+End Sub
+
+' Nur bereits geladene UserForms durchsuchen, damit die
+' Standardinstanz frmDemo nicht unbeabsichtigt geladen wird.
+Private Sub EinstellungenUebertragen()
+    Dim frm As Object
+    On Error GoTo Fehler
+    If m_Aktualisierung Then Exit Sub
+    If Me.cboForm.ListIndex < 0 Then Exit Sub
+    For Each frm In VBA.UserForms
+        If frm.Name = "frmDemo" Then
+            If frm.Visible Then
+                frm.EinstellungenSetzen _
+                    Me.chkRahmen.Value, _
+                    Me.cboForm.ListIndex, _
+                    Me.spnEckpunkte.Value, _
+                    Me.scrDrehwinkel.Value, _
+                    Me.spnInnenradius.Value, _
+                    Me.chkVerschieben.Value, _
+                    FarbeErmitteln(), _
+                    Me.scrDeckkraft.Value
+            End If
+            Exit For
+        End If
+    Next frm
+    Exit Sub
+Fehler:
+    Debug.Print "frmSteuerung.EinstellungenUebertragen: "; Err.Number; " - "; Err.Description
+End Sub
+
+' ============================================================
+' Farbverwaltung
+' ============================================================
+
+' Die zweite, unsichtbare Spalte enthält den numerischen Farbwert.
+Private Sub FarbenInitialisieren()
+    With Me.cboFarbe
+        .Clear
+        .ColumnCount = 2
+        .ColumnWidths = "110 pt;0 pt"
+    End With
+    FarbeHinzufuegen "Standard", &H8000000F
+    FarbeHinzufuegen "Weiß", RGB(255, 255, 255)
+    FarbeHinzufuegen "Schwarz", RGB(0, 0, 0)
+    FarbeHinzufuegen "Rot", RGB(220, 80, 80)
+    FarbeHinzufuegen "Grün", RGB(80, 180, 120)
+    FarbeHinzufuegen "Blau", RGB(100, 149, 237)
+    FarbeHinzufuegen "Gelb", RGB(240, 210, 80)
+    FarbeHinzufuegen "Orange", RGB(245, 160, 80)
+    FarbeHinzufuegen "Violett", RGB(160, 120, 200)
+    FarbeHinzufuegen "Türkis", RGB(80, 200, 200)
+    Me.cboFarbe.ListIndex = 0
+    Me.lblFarbVorschau.BackColor = FarbeErmitteln()
+End Sub
+
+Private Sub FarbeHinzufuegen(ByVal Bezeichnung As String, ByVal Farbwert As Long)
+    With Me.cboFarbe
+        .AddItem Bezeichnung
+        .List(.ListCount - 1, 1) = Farbwert
+    End With
+End Sub
+
+Private Function FarbeErmitteln() As Long
+    With Me.cboFarbe
+        If .ListIndex >= 0 Then
+            FarbeErmitteln = CLng(.List(.ListIndex, 1))
+        Else
+            FarbeErmitteln = &H8000000F
+        End If
+    End With
+End Function
+        ]]>
+    </code>
+        )
             }
         }
     End Function
