@@ -5610,6 +5610,3534 @@ End Function
         ]]>
     </code>
         )
+            }, New DemoDefinition With {
+                .Id = "vba_0022",
+                .Category = DemoCategory.Vba,
+                .Title = "RegEx - Patternextraktion, Tokenisierung und Strukturanalyse...",
+                .Tags = {"regex", "vba", "pattern", "token", "analyse", "struktur"},
+                .Description = TextBlock(
+    <text>
+        <![CDATA[
+Diese Demo erklärt reguläre Ausdrücke Schritt für Schritt.
+Sie zeigt, aus welchen Token ein Pattern besteht, wie Gruppen und Referenzen zusammenhängen und welche Auffälligkeiten die Analyse erkennt.
+
+RegEx_Parser_Interpreter_Demo.xlsb
+
+Beim Klick auf "Demo erzeugen" wird das mitgelieferte ZIP-Archiv in folgenden Ordner entpackt:
+%TEMP%\Excel-VSTO-Toolbox\Demo_PQ_Formel_VBA
+
+Ein bereits vorhandener Demo-Ordner wird vorher gelöscht.
+Anschließend wird die enthaltene Excel-Arbeitsmappe geöffnet.
+
+!!!!!!!!WICHTIG!!!!!!!!
+Falls eine Datei aus dem Demo-Ordner noch geöffnet ist, kann der
+vorhandene Ordner nicht gelöscht und das Beispiel nicht erneut
+bereitgestellt werden.
+!!!!!!!!WICHTIG!!!!!!!!
+        ]]>
+    </text>
+        ),
+.CodeText = TextBlock(
+    <code>
+        <![CDATA[
+' modPattern
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' Extraktion von RegEx-Pattern aus Zellformeln oder Textwerten.
+' ----------------------------------------------------------------------
+' Liest ein Formelargument unter Beachtung von Zeichenketten, Klammern und
+' strukturierten Verweisen. Nummer ist einsbasiert.
+' ----------------------------------------------------------------------
+Private Function GetArgument(ByVal strFormel As String, ByVal lngNummer As Long) As String
+    Dim lngGeschweift As Long
+    Dim strZeichen As String
+    Dim blnInText As Boolean
+    Dim lngStart As Long
+    Dim lngEbene As Long
+    Dim lngEckig As Long
+    Dim lngArgNr As Long
+    Dim lngTMP1 As Long
+    If lngNummer < 1 Then Exit Function
+    lngStart = InStr(1, strFormel, "(") + 1
+    If lngStart = 1 Then Exit Function
+    lngEbene = 1
+    lngArgNr = 1
+    lngTMP1 = lngStart
+    Do While lngTMP1 <= Len(strFormel)
+        strZeichen = Mid$(strFormel, lngTMP1, 1)
+        If strZeichen = """" Then
+            If blnInText And Mid$(strFormel, lngTMP1 + 1, 1) = """" Then
+                lngTMP1 = lngTMP1 + 1
+            Else
+                blnInText = Not blnInText
+            End If
+        ElseIf Not blnInText Then
+            Select Case strZeichen
+                Case "["
+                    lngEckig = lngEckig + 1
+                Case "]"
+                    lngEckig = lngEckig - 1
+                Case "{"
+                    lngGeschweift = lngGeschweift + 1
+                Case "}"
+                    lngGeschweift = lngGeschweift - 1
+            End Select
+            If lngEckig = 0 And lngGeschweift = 0 Then
+                Select Case strZeichen
+                    Case "("
+                        lngEbene = lngEbene + 1
+                    Case ")"
+                        lngEbene = lngEbene - 1
+                        If lngEbene = 0 Then
+                            If lngArgNr = lngNummer Then
+                                GetArgument = Trim$( _
+                                    Mid$(strFormel, lngStart, lngTMP1 - lngStart))
+                            End If
+                            Exit Function
+                        End If
+                    Case ","
+                        If lngEbene = 1 Then
+                            If lngArgNr = lngNummer Then
+                                GetArgument = Trim$( _
+                                    Mid$(strFormel, lngStart, lngTMP1 - lngStart))
+                                Exit Function
+                            End If
+                            lngArgNr = lngArgNr + 1
+                            lngStart = lngTMP1 + 1
+                        End If
+                End Select
+            End If
+        End If
+        lngTMP1 = lngTMP1 + 1
+    Loop
+End Function
+' ----------------------------------------------------------------------
+' Öffentliche Tabellenblattfunktion; liefert einen Einzelwert oder eine
+' zweidimensionale Matrix in der Form des Zellbereichs.
+' ----------------------------------------------------------------------
+Public Function pattern(ByVal rngZellen As Range) As Variant
+    Dim varErgebnis() As Variant
+    Dim lngTMP1 As Long
+    Dim lngTMP2 As Long
+    Application.Volatile
+    If rngZellen.CountLarge = 1 Then
+        pattern = PatternEinzel(rngZellen)
+        Exit Function
+    End If
+    ReDim varErgebnis(1 To rngZellen.Rows.Count, 1 To rngZellen.Columns.Count)
+    For lngTMP1 = 1 To rngZellen.Rows.Count
+        For lngTMP2 = 1 To rngZellen.Columns.Count
+            varErgebnis(lngTMP1, lngTMP2) = PatternEinzel(rngZellen.Cells(lngTMP1, lngTMP2))
+        Next lngTMP2
+    Next lngTMP1
+    pattern = varErgebnis
+End Function
+' ----------------------------------------------------------------------
+' Extrahiert das zweite Argument einer RegEx-Funktion; sonst wird ein
+' Textwert der Zelle übernommen.
+' ----------------------------------------------------------------------
+Private Function PatternEinzel(ByVal rngZelle As Range) As Variant
+    Dim strFunktionsname As String
+    Dim strArgument As String
+    Dim strFormel As String
+    Dim varWert As Variant
+    Dim lngTMP1 As Long
+    PatternEinzel = CVErr(xlErrValue)
+    If rngZelle.CountLarge <> 1 Then Exit Function
+    varWert = rngZelle.Value2
+    'Direkt eingegebenes Pattern
+    If Not rngZelle.HasFormula Then
+        If VarType(varWert) = vbString Then
+            PatternEinzel = varWert
+        End If
+        Exit Function
+    End If
+    strFormel = rngZelle.Formula2
+    lngTMP1 = InStr(1, strFormel, "(")
+    If lngTMP1 > 2 Then
+        strFunktionsname = UCase$(Mid$(strFormel, 2, lngTMP1 - 2))
+        strFunktionsname = Replace(strFunktionsname, "_XLFN.", "")
+        If Left$(strFunktionsname, 1) = "@" Then
+            strFunktionsname = Mid$(strFunktionsname, 2)
+        End If
+        Select Case strFunktionsname
+            Case "REGEXEXTRACT", "REGEXTEST", "REGEXREPLACE"
+                strArgument = GetArgument(strFormel, 2)
+                If Len(strArgument) > 0 Then
+                    PatternEinzel = WertePatternArgumentAus(rngZelle, strArgument)
+                End If
+                Exit Function
+        End Select
+    End If
+    'Durch eine sonstige strFormel erzeugtes Pattern
+    If VarType(varWert) = vbString Then
+        PatternEinzel = varWert
+    End If
+End Function
+'Excel-Auswertung lokal absichern; keine Dialoge aus einer UDF.
+' ----------------------------------------------------------------------
+' Wertet das Argument im Kontext des Tabellenblatts aus; Laufzeitfehler
+' werden als Excel-Fehlerwert zurückgegeben.
+' ----------------------------------------------------------------------
+Private Function WertePatternArgumentAus(ByVal rngZelle As Range, ByVal strArgument As String) As Variant
+    WertePatternArgumentAus = CVErr(xlErrValue)
+    On Error Resume Next
+    WertePatternArgumentAus = rngZelle.Parent.Evaluate(strArgument)
+    If Err.Number <> 0 Then
+        WertePatternArgumentAus = CVErr(xlErrValue)
+        Err.Clear
+    End If
+    On Error GoTo 0
+End Function
+
+' modToken
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' --------------------------------------------------------------------------
+' Lexikongestützte Tokenisierung und strukturelle Analyse von PCRE2-Pattern.
+' Kein Matching und kein Ersatz für die PCRE2-Kompilierung.
+' --------------------------------------------------------------------------
+    Private Const TOKEN_SPALTEN As Long = 4
+    Private Const PARSER_SPALTEN As Long = 18
+    Private Enum RegExModifikator
+        rmKeiner = 0
+        rmI = 1
+        rmM = 2
+        rmS = 4
+        rmX = 8
+        rmXX = 16
+        rmU = 32
+        rmJ = 64
+        rmN = 128
+        rmR = 256
+    End Enum
+' ----------------------------------------------------------------------
+' Prüft eine Modifikatorfolge und übernimmt die neue Maske nur bei
+' erfolgreicher Auswertung.
+' ----------------------------------------------------------------------
+Private Function AktualisiereModifikatoren( _
+    ByVal strToken As String, _
+    ByRef lngModifikatoren As Long) As Boolean
+    Dim strInhalt As String
+    Dim strZeichen As String
+    Dim lngMaske As Long
+    Dim lngNeu As Long
+    Dim lngTMP1 As Long
+    Dim blnDeaktivieren As Boolean
+    Dim blnMinusVorhanden As Boolean
+    If Left$(strToken, 2) <> "(?" Then Exit Function
+    If Len(strToken) < 4 Then Exit Function
+    If Right$(strToken, 1) <> ")" And Right$(strToken, 1) <> ":" Then Exit Function
+    strInhalt = Mid$(strToken, 3, Len(strToken) - 3)
+    If Len(strInhalt) = 0 Then Exit Function
+    lngNeu = lngModifikatoren
+    lngTMP1 = 1
+    Do While lngTMP1 <= Len(strInhalt)
+        strZeichen = Mid$(strInhalt, lngTMP1, 1)
+        Select Case strZeichen
+            Case "^"
+                If lngTMP1 <> 1 Then Exit Function
+                lngNeu = lngNeu And Not (rmI Or rmM Or rmS Or rmN Or rmX Or rmXX)
+                blnDeaktivieren = False
+            Case "-"
+                If blnMinusVorhanden Then Exit Function
+                If Left$(strInhalt, 1) = "^" Then Exit Function
+                blnMinusVorhanden = True
+                blnDeaktivieren = True
+            Case Else
+                If strZeichen = "x" Then
+                    If Mid$(strInhalt, lngTMP1, 2) = "xx" Then
+                        strZeichen = "xx"
+                        lngTMP1 = lngTMP1 + 1
+                    End If
+                End If
+                lngMaske = GetModifikatorMaske(strZeichen)
+                If lngMaske = 0 Then Exit Function
+                If blnDeaktivieren Then
+                    If strZeichen = "x" Or strZeichen = "xx" Then
+                        lngMaske = rmX Or rmXX
+                    End If
+                    lngNeu = lngNeu And Not lngMaske
+                Else
+                    lngNeu = lngNeu Or lngMaske
+                End If
+        End Select
+        lngTMP1 = lngTMP1 + 1
+    Loop
+    lngModifikatoren = lngNeu
+    AktualisiereModifikatoren = True
+End Function
+' ----------------------------------------------------------------------
+' Verwaltet die Modifikatormaske und den Gruppenstapel während der
+' Tokenisierung; Klassen und Quotierung bleiben geschützt.
+' ----------------------------------------------------------------------
+Private Sub AktualisiereTokenizerModifikatoren( _
+    ByVal strToken As String, _
+    ByVal strKategorie As String, _
+    ByVal blnInKlasse As Boolean, _
+    ByVal blnQuotiert As Boolean, _
+    ByRef lngModifikatoren As Long, _
+    ByRef lngGruppenTiefe As Long, _
+    ByRef alngStapelModifikatoren() As Long)
+    If blnInKlasse Or blnQuotiert Then Exit Sub
+    Select Case strKategorie
+        Case "Literal", "Unbekannt", "Ignoriert", "Kommentar"
+            Exit Sub
+        Case "Fehler"
+            If Not IstFehlerhafteGruppenbedingung(strToken, strKategorie) Then Exit Sub
+    End Select
+    If IstGruppenanfang(strToken, strKategorie) Then
+        lngGruppenTiefe = lngGruppenTiefe + 1
+        alngStapelModifikatoren(lngGruppenTiefe) = lngModifikatoren
+        AktualisiereModifikatoren strToken, lngModifikatoren
+    ElseIf strToken = ")" Then
+        If lngGruppenTiefe > 0 Then
+            lngModifikatoren = alngStapelModifikatoren(lngGruppenTiefe)
+            lngGruppenTiefe = lngGruppenTiefe - 1
+        End If
+    Else
+        AktualisiereModifikatoren strToken, lngModifikatoren
+    End If
+End Sub
+' ----------------------------------------------------------------------
+' Registriert Gruppen und löst Rückreferenzen sowie Unterprogrammaufrufe in
+' einem nachgelagerten Durchlauf auf.
+' ----------------------------------------------------------------------
+Private Sub AnalysiereReferenzen( _
+    ByRef avarErgebnis() As Variant, _
+    ByRef alngNummernstand() As Long)
+    Dim objNachNummer As Object
+    Dim objNachName As Object
+    Dim colZeilen As Collection
+    Dim colNamenszeilen As Collection
+    Dim lngTMP1 As Long
+    Dim lngTMP2 As Long
+    Dim varGruppenzeile As Variant
+    Dim varNamenszeile As Variant
+    Dim strToken As String
+    Dim strKategorie As String
+    Dim strInhalt As String
+    Dim strNummer As String
+    Dim strName As String
+    Dim strReferenztyp As String
+    Dim lngZielnummer As Long
+    Dim strZielgruppen As String
+    Dim strZielpositionen As String
+    Dim blnUnterprogramm As Boolean
+    Dim blnNumerisch As Boolean
+    Dim blnRelativ As Boolean
+    Dim blnGesamtpattern As Boolean
+    lngTMP2 = UBound(avarErgebnis, 1)
+    avarErgebnis(2, 11) = "Referenztyp"
+    avarErgebnis(2, 12) = "Zielgruppe"
+    avarErgebnis(2, 13) = "Zielposition"
+    avarErgebnis(2, 14) = "Interpretation"
+    avarErgebnis(2, 15) = "Codepoint"
+    avarErgebnis(2, 16) = "Literaler Rest"
+    Set objNachNummer = CreateObject("Scripting.Dictionary")
+    Set objNachName = CreateObject("Scripting.Dictionary")
+    objNachNummer.CompareMode = vbBinaryCompare
+    objNachName.CompareMode = vbBinaryCompare
+    '========================================
+    'Gruppenverzeichnisse aufbauen
+    '========================================
+    For lngTMP1 = 3 To lngTMP2
+        'Nur öffnende Erfassungsgruppen registrieren
+        If Len(CStr(avarErgebnis(lngTMP1, 9))) > 0 And Left$(CStr(avarErgebnis(lngTMP1, 2)), 1) = "(" Then
+            strNummer = CStr(avarErgebnis(lngTMP1, 9))
+            strName = CStr(avarErgebnis(lngTMP1, 10))
+            RegistriereGruppenzeile objNachNummer, strNummer, lngTMP1
+            If Len(strName) > 0 Then
+                RegistriereGruppenzeile objNachName, strName, lngTMP1
+            End If
+        End If
+    Next lngTMP1
+    '========================================
+    'Referenzen auflösen
+    '========================================
+    For lngTMP1 = 3 To lngTMP2
+        strToken = CStr(avarErgebnis(lngTMP1, 2))
+        strKategorie = CStr(avarErgebnis(lngTMP1, 3))
+        If Not AufloesenNumerischeEscapeSequenz(avarErgebnis, lngTMP1, alngNummernstand(lngTMP1)) Then
+            Select Case strKategorie
+            Case "Rückreferenz", "Unterprogrammaufruf", "Rekursion", "Mehrdeutig"
+                If GetReferenzInfo(strToken, strInhalt, blnUnterprogramm, blnNumerisch, blnRelativ, blnGesamtpattern) Then
+                    Set colZeilen = Nothing
+                    strZielgruppen = vbNullString
+                    strZielpositionen = vbNullString
+                    strReferenztyp = vbNullString
+                    If blnGesamtpattern Then
+                        strReferenztyp = "Gesamtrekursion"
+                        strZielgruppen = "0"
+                        strZielpositionen = "1"
+                    Else
+                        'Referenztyp bestimmen
+                        If blnNumerisch Then
+                            If blnRelativ Then
+                                strReferenztyp = "Relativ"
+                            Else
+                                strReferenztyp = "Absolut"
+                            End If
+                        Else
+                            strReferenztyp = "Benannt"
+                        End If
+                        If blnUnterprogramm Then
+                            Select Case strReferenztyp
+                                Case "Relativ"
+                                    strReferenztyp = "Relativer Unterprogrammaufruf"
+                                Case "Absolut"
+                                    strReferenztyp = "Absoluter Unterprogrammaufruf"
+                                Case "Benannt"
+                                    strReferenztyp = "Benannter Unterprogrammaufruf"
+                            End Select
+                        Else
+                            Select Case strReferenztyp
+                                Case "Relativ"
+                                    strReferenztyp = "Relative Rückreferenz"
+                                Case "Absolut"
+                                    strReferenztyp = "Absolute Rückreferenz"
+                                Case "Benannt"
+                                    strReferenztyp = "Benannte Rückreferenz"
+                            End Select
+                        End If
+                        'Numerische Referenz auflösen
+                        If blnNumerisch Then
+                            If GetZielnummer(strInhalt, blnRelativ, alngNummernstand(lngTMP1), lngZielnummer) Then
+                                strNummer = CStr(lngZielnummer)
+                                If objNachNummer.Exists(strNummer) Then
+                                    Set colZeilen = objNachNummer(strNummer)
+                                Else
+                                    DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), "Gruppe " & strNummer & " ist nicht definiert."
+                                End If
+                            Else
+                                DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), "Ungültige numerische " & "Gruppenreferenz: " & strInhalt
+                            End If
+                        Else
+                            'Benannte Referenz auflösen
+                            If objNachName.Exists(strInhalt) Then
+                                Set colNamenszeilen = objNachName(strInhalt)
+                                'Alle Positionen der zugehörigen
+                                'Gruppennummern berücksichtigen
+                                Set colZeilen = New Collection
+                                For Each varNamenszeile In colNamenszeilen
+                                    strNummer = CStr(avarErgebnis(varNamenszeile, 9))
+                                    For Each varGruppenzeile In objNachNummer(strNummer)
+                                        colZeilen.Add varGruppenzeile
+                                    Next varGruppenzeile
+                                Next varNamenszeile
+                            Else
+                                DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), "Der Gruppenname '" & strInhalt & "' ist nicht definiert."
+                            End If
+                        End If
+                        'Zielinformationen zusammenstellen
+                        If Not colZeilen Is Nothing Then
+                            For Each varGruppenzeile In colZeilen
+                                ListeErgaenzen strZielgruppen, CStr(avarErgebnis(varGruppenzeile, 9))
+                                ListeErgaenzen strZielpositionen, CStr(avarErgebnis(varGruppenzeile, 1))
+                                'Unterprogrammaufrufe verwenden
+                                'die erste passende Definition
+                                If blnUnterprogramm Then Exit For
+                            Next varGruppenzeile
+                        End If
+                    End If
+                    avarErgebnis(lngTMP1, 11) = strReferenztyp
+                    avarErgebnis(lngTMP1, 12) = Replace(strZielgruppen, ";", "; ")
+                    avarErgebnis(lngTMP1, 13) = Replace(strZielpositionen, ";", "; ")
+                Else
+                    DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), "Referenz konnte nicht zerlegt werden."
+                End If
+            End Select
+        End If
+    Next lngTMP1
+End Sub
+' ----------------------------------------------------------------------
+' Entscheidet anhand des bisherigen Gruppenstands über die Interpretation
+' numerischer Escape-Folgen.
+' ----------------------------------------------------------------------
+Private Function AufloesenNumerischeEscapeSequenz( _
+    ByRef avarErgebnis() As Variant, _
+    ByVal lngZeile As Long, _
+    ByVal lngNummernstand As Long) As Boolean
+    Dim strToken As String
+    Dim strKategorie As String
+    Dim strZiffernfolge As String
+    Dim strOktalTeil As String
+    Dim strLiteralerRest As String
+    Dim lngCodepoint As Long
+    strToken = CStr(avarErgebnis(lngZeile, 2))
+    strKategorie = CStr(avarErgebnis(lngZeile, 3))
+    'Nur relevante Tokenkategorien berücksichtigen
+    Select Case strKategorie
+        Case "Mehrdeutig", "Rückreferenz"
+        Case Else
+            Exit Function
+    End Select
+    If Not IstDirekteNumerischeReferenz(strToken) Then
+        Exit Function
+    End If
+    strZiffernfolge = Mid$(strToken, 2)
+    'Einstellige Referenzen bleiben Rückreferenzen
+    If Len(strZiffernfolge) = 1 Then
+        avarErgebnis(lngZeile, 14) = "Numerische Rückreferenz"
+        Exit Function
+    End If
+    'Prüfen, ob die Gruppennummer bereits vergeben wurde
+    If VergleicheGanzzahlen(strZiffernfolge, CStr(lngNummernstand)) <= 0 Then
+        avarErgebnis(lngZeile, 14) = "Numerische Rückreferenz"
+        'Weitere Verarbeitung durch P4
+        Exit Function
+    End If
+    'Keine vorherige Gruppe:
+    'Oktale Interpretation versuchen
+    If ZerlegeOktalfolge(strZiffernfolge, strOktalTeil, lngCodepoint, strLiteralerRest) Then
+        If Len(strLiteralerRest) = 0 Then
+            avarErgebnis(lngZeile, 14) = "Oktaler Zeichencode"
+        Else
+            avarErgebnis(lngZeile, 14) = "Oktaler Zeichencode mit literalem Rest"
+        End If
+        avarErgebnis(lngZeile, 15) = UnicodeHex(lngCodepoint)
+        avarErgebnis(lngZeile, 16) = strLiteralerRest
+    Else
+        avarErgebnis(lngZeile, 14) = "Ungültige numerische Escape-Sequenz"
+        DiagnoseErgaenzen avarErgebnis(lngZeile, 7), "Gruppe " & strZiffernfolge & " wurde an dieser Stelle noch nicht definiert. " & "Eine oktale Interpretation ist nicht möglich."
+    End If
+    'Token wurde abschließend durch P5 behandelt
+    AufloesenNumerischeEscapeSequenz = True
+End Function
+' ----------------------------------------------------------------------
+' Wandelt einen Codepoint in eine VBA-Zeichenfolge um, bei Bedarf als
+' Surrogatpaar.
+' ----------------------------------------------------------------------
+Private Function CodepointToString( _
+    ByVal lngCodepoint As Long) As String
+    Dim lngHighSurrogate As Long
+    Dim lngLowSurrogate As Long
+    If lngCodepoint < 0 Or lngCodepoint > &H10FFFF Then Exit Function
+    If lngCodepoint >= &HD800& And lngCodepoint <= &HDFFF& Then
+        Exit Function
+    End If
+    If lngCodepoint <= &HFFFF& Then
+        CodepointToString = ChrW(lngCodepoint)
+    Else
+        lngCodepoint = lngCodepoint - &H10000
+        lngHighSurrogate = &HD800& + (lngCodepoint \ &H400)
+        lngLowSurrogate = &HDC00& + (lngCodepoint Mod &H400)
+        CodepointToString = ChrW(lngHighSurrogate) & ChrW(lngLowSurrogate)
+    End If
+End Function
+' ----------------------------------------------------------------------
+' Dekodiert eine numerische Codepoint-Angabe.
+' ----------------------------------------------------------------------
+Private Function DecodeCodepoint( _
+    ByVal strInhalt As String, _
+    ByVal lngBasis As Long, _
+    ByRef lngCodepoint As Long) As Boolean
+    Dim lngTMP1 As Long
+    Dim lngZiffer As Long
+    Dim strZeichen As String
+    Const MaxCodepoint As Long = &H10FFFF
+    lngCodepoint = 0
+    If Len(strInhalt) = 0 Then Exit Function
+    If lngBasis <> 8 And lngBasis <> 16 Then Exit Function
+    For lngTMP1 = 1 To Len(strInhalt)
+        strZeichen = UCase$(Mid$(strInhalt, lngTMP1, 1))
+        lngZiffer = InStr(1, "0123456789ABCDEF", strZeichen, vbBinaryCompare) - 1
+        If lngZiffer < 0 Or lngZiffer >= lngBasis Then Exit Function
+        'Wertebereich vor der Multiplikation prüfen
+        If lngCodepoint > (MaxCodepoint - lngZiffer) \ lngBasis Then
+            Exit Function
+        End If
+        lngCodepoint = lngCodepoint * lngBasis + lngZiffer
+    Next lngTMP1
+    DecodeCodepoint = True
+End Function
+' ----------------------------------------------------------------------
+' Ergänzt eine vorhandene Diagnose, ohne sie zu überschreiben.
+' ----------------------------------------------------------------------
+Private Sub DiagnoseErgaenzen( _
+    ByRef varZiel As Variant, _
+    ByVal strMeldung As String)
+    If IsEmpty(varZiel) Then
+        varZiel = strMeldung
+    ElseIf Len(CStr(varZiel)) = 0 Then
+        varZiel = strMeldung
+    Else
+        varZiel = CStr(varZiel) & " | " & strMeldung
+    End If
+End Sub
+' ----------------------------------------------------------------------
+' Beschreibt die Wirkung eines Tokens unter aktiven Modifikatoren; feste und
+' possessive Quantifizierer werden unterschieden.
+' ----------------------------------------------------------------------
+Private Function EffektiveInterpretation( _
+    ByVal strToken As String, ByVal strKategorie As String, _
+    ByVal lngModifikatoren As Long, ByVal strZeilenende As String, _
+    ByVal blnInKlasse As Boolean) As String
+    Dim lngBasisEnde As Long
+    Dim strZusatz As String
+    Dim blnGierig As Boolean
+    Dim astrTeile() As String
+    Dim strUntergrenze As String, strObergrenze As String
+    Dim blnExakt As Boolean
+    If blnInKlasse Then Exit Function
+    Select Case strKategorie
+        Case "Quantifizierer"
+            If Left$(strToken, 1) = "{" Then
+                lngBasisEnde = InStr(1, strToken, "}")
+            Else
+                lngBasisEnde = 1
+            End If
+            If lngBasisEnde = 0 Then Exit Function
+            'Der Tokenizer nimmt Zwischenraum nur mit einem Zusatz auf.
+            If Len(strToken) > lngBasisEnde Then strZusatz = Right$(strToken, 1)
+            If Left$(strToken, 1) = "{" Then
+                astrTeile = Split(Mid$(strToken, 2, lngBasisEnde - 2), ",")
+                If UBound(astrTeile) = 0 Then
+                    blnExakt = True
+                ElseIf UBound(astrTeile) = 1 Then
+                    strUntergrenze = Trim$(Replace(astrTeile(0), vbTab, " "))
+                    strObergrenze = Trim$(Replace(astrTeile(1), vbTab, " "))
+                    If Len(strUntergrenze) = 0 Then strUntergrenze = "0"
+                    If Len(strObergrenze) > 0 Then
+                        blnExakt = (VergleicheGanzzahlen(strUntergrenze, strObergrenze) = 0)
+                    End If
+                End If
+            End If
+            If strZusatz = "+" Then
+                EffektiveInterpretation = "Possessiv (kein Backtracking der Wiederholungen)."
+            ElseIf blnExakt Then
+                EffektiveInterpretation = "Feste Wiederholungsanzahl; Gierigkeit ohne Einfluss auf die Anzahl."
+            Else
+                blnGierig = Not ModifikatorAktiv(lngModifikatoren, rmU)
+                If strZusatz = "?" Then blnGierig = Not blnGierig
+                If blnGierig Then
+                    EffektiveInterpretation = "Gierig (greedy)."
+                Else
+                    EffektiveInterpretation = "Nicht gierig (lazy)."
+                End If
+            End If
+        Case "Anker"
+            Select Case strToken
+                Case "^"
+                    EffektiveInterpretation = "Textanfang."
+                    If ModifikatorAktiv(lngModifikatoren, rmM) Then
+                        EffektiveInterpretation = "Textanfang oder nach einem Zeilenumbruch (" & strZeilenende & "); nicht am Textende nach abschließendem Umbruch."
+                    End If
+                Case "$"
+                    EffektiveInterpretation = "Textende oder vor abschließendem Zeilenumbruch (" & strZeilenende & ")."
+                    If ModifikatorAktiv(lngModifikatoren, rmM) Then
+                        EffektiveInterpretation = "Textende oder vor jedem Zeilenumbruch (" & strZeilenende & ")."
+                    End If
+                Case "\A": EffektiveInterpretation = "Absoluter Textanfang."
+                Case "\Z": EffektiveInterpretation = "Textende oder vor abschließendem Zeilenumbruch (" & strZeilenende & ")."
+                Case "\z": EffektiveInterpretation = "Absolutes Textende."
+                Case "\G": EffektiveInterpretation = "Startoffset des aktuellen Suchaufrufs."
+            End Select
+        Case "Zeichenklasse"
+            If strToken = "." Then
+                If ModifikatorAktiv(lngModifikatoren, rmS) Then
+                    EffektiveInterpretation = "Ein beliebiges Zeichen, auch Zeilenumbruch (DOTALL)."
+                Else
+                    EffektiveInterpretation = "Ein Zeichen außer Zeilenumbruch (" & strZeilenende & ")."
+                End If
+            End If
+    End Select
+End Function
+' ----------------------------------------------------------------------
+' Indexiert Lexikonzeilen nach dem ersten Zeichen; binärer Vergleich und
+' ursprüngliche Reihenfolge bleiben erhalten.
+' ----------------------------------------------------------------------
+Private Function ErstelleLexikonIndex(ByRef varLexikon As Variant) As Object
+    Dim objIndex As Object
+    Dim colZeilen As Collection
+    Dim lngTMP1 As Long
+    Dim strSchluessel As String
+    Set objIndex = CreateObject("Scripting.Dictionary")
+    objIndex.CompareMode = vbBinaryCompare
+    For lngTMP1 = 1 To UBound(varLexikon, 1)
+        strSchluessel = Left$(CStr(varLexikon(lngTMP1, 1)), 1)
+        If Len(strSchluessel) > 0 Then
+            If objIndex.Exists(strSchluessel) Then
+                Set colZeilen = objIndex(strSchluessel)
+            Else
+                Set colZeilen = New Collection
+                objIndex.Add strSchluessel, colZeilen
+            End If
+            colZeilen.Add lngTMP1
+        End If
+    Next lngTMP1
+    Set ErstelleLexikonIndex = objIndex
+End Function
+' ----------------------------------------------------------------------
+' Ermittelt eine mögliche Grenze eines Zeichenbereichs und deren Codepoint.
+' ----------------------------------------------------------------------
+Private Function GetBereichsgrenze( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef lngCodepoint As Long) As Boolean
+    Dim strZeichen As String
+    Dim strFolgezeichen As String
+    Dim strInhalt As String
+    Dim lngBasis As Long
+    Dim lngEnde As Long
+    Dim lngTMP1 As Long
+    Dim lngWert As Long
+    Dim lngHighSurrogate As Long
+    Dim lngLowSurrogate As Long
+    Dim strPosixKategorie As String
+    Dim strPosixErklaerung As String
+    strToken = vbNullString
+    lngCodepoint = -1
+    strZeichen = Mid$(strAusdruck, lngPos, 1)
+    If Len(strZeichen) = 0 Then Exit Function
+    Select Case strZeichen
+        Case "]"
+            Exit Function
+        Case "["
+        If GetPosixToken(strAusdruck, lngPos, strToken, strPosixKategorie, strPosixErklaerung) Then
+            lngCodepoint = -1
+            GetBereichsgrenze = True
+        Else
+            strToken = "["
+            lngCodepoint = 91
+            GetBereichsgrenze = True
+        End If
+        Exit Function
+        Case "\"
+            strFolgezeichen = Mid$(strAusdruck, lngPos + 1, 1)
+            Select Case strFolgezeichen
+                Case "x", "o"
+                    If strFolgezeichen = "x" Then
+                        lngBasis = 16
+                    Else
+                        lngBasis = 8
+                    End If
+                    If Mid$(strAusdruck, lngPos + 2, 1) = "{" Then
+                        lngEnde = InStr(lngPos + 3, strAusdruck, "}", vbBinaryCompare)
+                        If lngEnde = 0 Then Exit Function
+                        strInhalt = Mid$(strAusdruck, lngPos + 3, lngEnde - lngPos - 3)
+                        strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+                    ElseIf strFolgezeichen = "x" Then
+                        'Maximal zwei hexadezimale Ziffern
+                        For lngTMP1 = lngPos + 2 To lngPos + 3
+                            strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+                            If Len(strZeichen) = 0 Then Exit For
+                            If Not UCase$(strZeichen) Like "[0-9A-F]" Then Exit For
+                            strInhalt = strInhalt & strZeichen
+                        Next lngTMP1
+                        strToken = "\x" & strInhalt
+                    Else
+                        Exit Function
+                    End If
+                Case "8", "9"
+                    lngCodepoint = AscW(strFolgezeichen)
+                    strToken = "\" & strFolgezeichen
+                Case "0" To "7"
+                    lngBasis = 8
+                    For lngTMP1 = lngPos + 1 To lngPos + 3
+                        strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+                        If Len(strZeichen) = 0 Then Exit For
+                        If Not strZeichen Like "[0-7]" Then Exit For
+                        strInhalt = strInhalt & strZeichen
+                    Next lngTMP1
+                    strToken = "\" & strInhalt
+                Case "a", "b", "e", "f", "n", "r", "t"
+                    Select Case strFolgezeichen
+                        Case "a": lngCodepoint = 7
+                        Case "b": lngCodepoint = 8
+                        Case "e": lngCodepoint = 27
+                        Case "f": lngCodepoint = 12
+                        Case "n": lngCodepoint = 10
+                        Case "r": lngCodepoint = 13
+                        Case "t": lngCodepoint = 9
+                    End Select
+                    strToken = "\" & strFolgezeichen
+                Case "c"
+                    strZeichen = Mid$(strAusdruck, lngPos + 2, 1)
+                    If Len(strZeichen) = 0 Then Exit Function
+                    lngWert = AscW(strZeichen) And &HFFFF&
+                    If lngWert < 32 Or lngWert > 126 Then Exit Function
+                    lngCodepoint = AscW(UCase$(strZeichen)) Xor 64
+                    strToken = Mid$(strAusdruck, lngPos, 3)
+                Case "d", "D", "s", "S", "w", "W", "h", "H", "v", "V"
+                    'Zeichenmenge statt Einzelzeichen
+                    strToken = "\" & strFolgezeichen
+                Case "p", "P"
+                    'Unicode-Eigenschaft
+                    If Mid$(strAusdruck, lngPos + 2, 1) = "{" Then
+                        lngEnde = InStr(lngPos + 3, strAusdruck, "}", vbBinaryCompare)
+                        If lngEnde = 0 Then Exit Function
+                        strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+                    Else
+                        strZeichen = Mid$(strAusdruck, lngPos + 2, 1)
+                        If Len(strZeichen) = 0 Then Exit Function
+                        strToken = Mid$(strAusdruck, lngPos, 3)
+                    End If
+                Case Else
+                    If Len(strFolgezeichen) = 0 Then Exit Function
+                    'Unbekannte Buchstaben- und Ziffern-Escapes
+                    'nicht als Literale interpretieren
+                    If strFolgezeichen Like "[A-Za-z0-9]" Then
+                        Exit Function
+                    End If
+                    lngCodepoint = AscW(strFolgezeichen) And &HFFFF&
+                    strToken = "\" & strFolgezeichen
+            End Select
+        Case Else
+            lngCodepoint = AscW(strZeichen) And &HFFFF&
+            strToken = strZeichen
+            'UTF-16-Surrogatpaar erkennen
+            If lngCodepoint >= &HD800& And lngCodepoint <= &HDBFF& Then
+                strFolgezeichen = Mid$(strAusdruck, lngPos + 1, 1)
+                If Len(strFolgezeichen) = 0 Then Exit Function
+                lngHighSurrogate = lngCodepoint
+                lngLowSurrogate = AscW(strFolgezeichen) And &HFFFF&
+                If lngLowSurrogate < &HDC00& Or lngLowSurrogate > &HDFFF& Then Exit Function
+                lngCodepoint = &H10000 + (lngHighSurrogate - &HD800&) * 1024 + (lngLowSurrogate - &HDC00&)
+                strToken = strZeichen & strFolgezeichen
+            ElseIf lngCodepoint >= &HDC00& And lngCodepoint <= &HDFFF& Then
+                Exit Function
+            End If
+    End Select
+    'Numerische Zeichencodes umrechnen
+    If lngBasis > 0 Then
+        If Len(strInhalt) = 0 Then Exit Function
+        lngCodepoint = 0
+        For lngTMP1 = 1 To Len(strInhalt)
+            strZeichen = UCase$(Mid$(strInhalt, lngTMP1, 1))
+            lngWert = InStr(1, "0123456789ABCDEF", strZeichen, vbBinaryCompare) - 1
+            If lngWert < 0 Or lngWert >= lngBasis Then Exit Function
+            'Überlauf und ungültige Codepoints vermeiden
+            If lngCodepoint > (&H10FFFF - lngWert) \ lngBasis Then
+                Exit Function
+            End If
+            lngCodepoint = lngCodepoint * lngBasis + lngWert
+        Next lngTMP1
+        If lngCodepoint >= &HD800& And lngCodepoint <= &HDFFF& Then Exit Function
+    End If
+    GetBereichsgrenze = (Len(strToken) > 0)
+End Function
+' ----------------------------------------------------------------------
+' Erkennt numerische und textuelle Callouts einschließlich ihrer
+' Begrenzungszeichen.
+' ----------------------------------------------------------------------
+Private Function GetCalloutToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim lngTMP1 As Long
+    Dim lngEnde As Long
+    Dim strZeichen As String
+    Dim lngNummer As Long
+    Dim strNummerText As String
+    Dim strCalloutText As String
+    Dim strBegrenzer As String
+    Dim strSchlusszeichen As String
+    Dim blnAbgeschlossen As Boolean
+    Dim strFehlertext As String
+    If StrComp(Mid$(strAusdruck, lngPos, 3), "(?C", vbBinaryCompare) <> 0 Then Exit Function
+    lngTMP1 = lngPos + 3
+    strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+    strKategorie = "Callout"
+    Select Case strZeichen
+        Case ")"
+            'Callout ohne Nummer
+            lngEnde = lngTMP1
+            strErklaerung = "Numerischer Callout mit Nummer 0."
+        Case "0" To "9"
+            'Numerischer Callout
+            Do While lngTMP1 <= Len(strAusdruck)
+                strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+                If Not strZeichen Like "[0-9]" Then Exit Do
+                strNummerText = strNummerText & strZeichen
+                'Überlauf bei sehr langen Zahlen vermeiden
+                If lngNummer <= 255 Then
+                    lngNummer = lngNummer * 10 + CLng(strZeichen)
+                End If
+                lngTMP1 = lngTMP1 + 1
+            Loop
+            If Mid$(strAusdruck, lngTMP1, 1) <> ")" Then
+                strFehlertext = "Ungültiger oder unvollständiger " & "numerischer Callout."
+            Else
+                lngEnde = lngTMP1
+                If lngNummer > 255 Then
+                    strFehlertext = "Ungültige Callout-Nummer '" & strNummerText & "'. Zulässig sind 0 bis 255."
+                Else
+                    strErklaerung = "Numerischer Callout mit Nummer " & lngNummer & "."
+                End If
+            End If
+        Case """", "'", "`", "^", "%", "#", "$", "{"
+            'Textbasierter Callout
+            strBegrenzer = strZeichen
+            If strBegrenzer = "{" Then
+                strSchlusszeichen = "}"
+            Else
+                strSchlusszeichen = strBegrenzer
+            End If
+            lngTMP1 = lngTMP1 + 1
+            Do While lngTMP1 <= Len(strAusdruck)
+                strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+                If strZeichen = strSchlusszeichen Then
+                    If Mid$(strAusdruck, lngTMP1 + 1, 1) = strSchlusszeichen Then
+                        'Verdoppeltes Begrenzungszeichen
+                        strCalloutText = strCalloutText & strZeichen
+                        lngTMP1 = lngTMP1 + 2
+                    Else
+                        blnAbgeschlossen = True
+                        lngTMP1 = lngTMP1 + 1
+                        Exit Do
+                    End If
+                Else
+                    strCalloutText = strCalloutText & strZeichen
+                    lngTMP1 = lngTMP1 + 1
+                End If
+            Loop
+            If Not blnAbgeschlossen Then
+                strFehlertext = "Unvollständiger textbasierter " & "Callout: Begrenzungszeichen fehlt."
+            ElseIf Mid$(strAusdruck, lngTMP1, 1) <> ")" Then
+                strFehlertext = "Ungültiger textbasierter Callout: " & "Schließende Klammer fehlt oder " & "unerwartete Zeichen vorhanden."
+            Else
+                lngEnde = lngTMP1
+                If Len(strCalloutText) = 0 Then
+                    strErklaerung = "Textbasierter Callout " & "mit leerem Text."
+                Else
+                    strErklaerung = "Textbasierter Callout mit Text: '" & strCalloutText & "'."
+                End If
+            End If
+        Case Else
+            strFehlertext = "Ungültiges oder fehlendes " & "Callout-Argument."
+    End Select
+    'Fehlerbehandlung
+    If Len(strFehlertext) > 0 Then
+        strKategorie = "Fehler"
+        strErklaerung = strFehlertext
+        If lngEnde = 0 Then
+            lngEnde = InStr(lngTMP1, strAusdruck, ")", vbBinaryCompare)
+            If lngEnde = 0 Then lngEnde = Len(strAusdruck)
+        End If
+    End If
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+    GetCalloutToken = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt explizite RegEx-Kommentare der Form (?#...).
+' ----------------------------------------------------------------------
+Private Function GetCommentToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim lngEnde As Long
+    Dim strInhalt As String
+    If Mid$(strAusdruck, lngPos, 3) <> "(?#" Then Exit Function
+    lngEnde = InStr(lngPos + 3, strAusdruck, ")", vbBinaryCompare)
+    If lngEnde = 0 Then
+        strToken = Mid$(strAusdruck, lngPos)
+        strKategorie = "Fehler"
+        strErklaerung = "Unvollständiger Kommentar: " & "Schließende Klammer fehlt."
+    Else
+        strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+        strInhalt = Mid$(strAusdruck, lngPos + 3, lngEnde - lngPos - 3)
+        strKategorie = "Kommentar"
+        If Len(strInhalt) = 0 Then
+            strErklaerung = "Leerer Kommentar ohne Einfluss " & "auf die Mustersuche."
+        Else
+            strErklaerung = "Kommentar ohne Einfluss auf die " & "Mustersuche: " & strInhalt
+        End If
+    End If
+    GetCommentToken = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt den Kopf einer bedingten Gruppe und prüft dessen Syntax.
+' ----------------------------------------------------------------------
+Private Function GetConditionalToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim lngStart As Long
+    Dim lngEnde As Long
+    Dim strInhalt As String
+    Dim strGruppenname As String
+    Dim blnGueltig As Boolean
+    Dim blnBenannt As Boolean
+    Dim blnRelativ As Boolean
+    If Mid$(strAusdruck, lngPos, 3) <> "(?(" Then Exit Function
+    lngStart = lngPos + 3
+    'Assertions separat analysieren
+    Select Case True
+        Case Mid$(strAusdruck, lngStart, 2) = "?="
+            strErklaerung = "Bedingte Gruppe mit positivem Lookahead."
+        Case Mid$(strAusdruck, lngStart, 2) = "?!"
+            strErklaerung = "Bedingte Gruppe mit negativem Lookahead."
+        Case Mid$(strAusdruck, lngStart, 3) = "?<="
+            strErklaerung = "Bedingte Gruppe mit positivem Lookbehind."
+        Case Mid$(strAusdruck, lngStart, 3) = "?<!"
+            strErklaerung = "Bedingte Gruppe mit negativem Lookbehind."
+    End Select
+    If Len(strErklaerung) > 0 Then
+        strToken = "(?"
+        strKategorie = "Bedingte Gruppe"
+        GetConditionalToken = True
+        Exit Function
+    End If
+    lngEnde = InStr(lngStart, strAusdruck, ")", vbBinaryCompare)
+    If lngEnde = 0 Then
+        strToken = Mid$(strAusdruck, lngPos)
+        strKategorie = "Fehler"
+        strErklaerung = "Unvollständige Gruppenbedingung: " & "Schließende Klammer fehlt."
+        GetConditionalToken = True
+        Exit Function
+    End If
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+    strInhalt = Mid$(strAusdruck, lngStart, lngEnde - lngStart)
+    strKategorie = "Bedingte Gruppe"
+    If Len(strInhalt) >= 2 Then
+        If Left$(strInhalt, 1) = "<" And Right$(strInhalt, 1) = ">" Then
+            blnBenannt = True
+            strGruppenname = Mid$(strInhalt, 2, Len(strInhalt) - 2)
+        ElseIf Left$(strInhalt, 1) = "'" And Right$(strInhalt, 1) = "'" Then
+            blnBenannt = True
+            strGruppenname = Mid$(strInhalt, 2, Len(strInhalt) - 2)
+        End If
+    End If
+    If blnBenannt Then
+        blnGueltig = GruppennameGueltig(strGruppenname)
+        If blnGueltig Then
+            strErklaerung = "Bedingung erfüllt, wenn die benannte " & "Gruppe '" & strGruppenname & "' einen Treffer erfasst hat."
+        End If
+    ElseIf StrComp(strInhalt, "DEFINE", vbBinaryCompare) = 0 Then
+        blnGueltig = True
+        strKategorie = "Unterprogrammdefinition"
+        strErklaerung = "Definition von Unterprogrammen. " & "Der enthaltene Zweig wird bei der " & "normalen Mustersuche übersprungen."
+    ElseIf StrComp(strInhalt, "R", vbBinaryCompare) = 0 Then
+        blnGueltig = True
+        strErklaerung = "Bedingung erfüllt, wenn ein rekursiver " & "Aufruf oder Unterprogrammaufruf aktiv ist."
+    ElseIf StrComp(Left$(strInhalt, 2), "R&", vbBinaryCompare) = 0 Then
+        strGruppenname = Mid$(strInhalt, 3)
+        blnGueltig = GruppennameGueltig(strGruppenname)
+        If blnGueltig Then
+            strErklaerung = "Bedingung erfüllt, wenn der aktuelle " & "Rekursions- oder Unterprogrammaufruf " & "die Gruppe '" & strGruppenname & "' betrifft."
+        End If
+    ElseIf StrComp(Left$(strInhalt, 1), "R", vbBinaryCompare) = 0 And NurZiffern(Mid$(strInhalt, 2)) Then
+        blnGueltig = True
+        If Val(Mid$(strInhalt, 2)) = 0 Then
+            strErklaerung = "Bedingung erfüllt, wenn das gesamte " & "Pattern rekursiv aufgerufen wurde."
+        Else
+            strErklaerung = "Bedingung erfüllt, wenn der aktuelle " & "Rekursions- oder Unterprogrammaufruf " & "die Gruppe " & Mid$(strInhalt, 2) & " betrifft."
+        End If
+    ElseIf NurZiffern(strInhalt) Then
+        blnGueltig = (Val(strInhalt) > 0)
+        If blnGueltig Then
+            strErklaerung = "Bedingung erfüllt, wenn Gruppe " & strInhalt & " einen Treffer erfasst hat."
+        End If
+    ElseIf Left$(strInhalt, 1) = "+" Or Left$(strInhalt, 1) = "-" Then
+        blnRelativ = NurZiffern(Mid$(strInhalt, 2))
+        If blnRelativ Then
+            blnGueltig = (Val(strInhalt) <> 0)
+        End If
+        If blnGueltig Then
+            strErklaerung = "Bedingung erfüllt, wenn die Gruppe " & "mit dem relativen Gruppenoffset " & strInhalt & " einen Treffer erfasst hat."
+        End If
+    ElseIf GruppennameGueltig(strInhalt) Then
+        blnGueltig = True
+        strErklaerung = "Bedingung erfüllt, wenn die benannte " & "Gruppe '" & strInhalt & "' einen Treffer erfasst hat."
+    End If
+    If Not blnGueltig Then
+        strKategorie = "Fehler"
+        strErklaerung = "Ungültige Gruppenbedingung: '" & strInhalt & "'."
+    End If
+    GetConditionalToken = True
+End Function
+' ----------------------------------------------------------------------
+' Verteilt die Erkennung variabler Token an spezialisierte Routinen; Kontext
+' und Modifikatoren steuern die Auswahl.
+' ----------------------------------------------------------------------
+Private Function GetDynamicToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByVal blnInKlasse As Boolean, _
+    ByVal blnQuotiert As Boolean, _
+    ByVal lngModifikatoren As Long, _
+    ByVal strZeilenende As String, _
+    ByRef varUnicodeLexikon As Variant, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim strZeichen As String
+    If blnQuotiert Then Exit Function
+    If Mid$(strAusdruck, lngPos, 2) = "\E" Then
+        strToken = "\E"
+        strKategorie = "Ignoriert"
+        strErklaerung = "Quotierungsende ohne aktive Quotierung; wird ignoriert."
+        GetDynamicToken = True
+        Exit Function
+    End If
+    If GetExtendedToken(strAusdruck, lngPos, blnInKlasse, blnQuotiert, lngModifikatoren, strZeilenende, strToken, strKategorie, strErklaerung) Then
+        GetDynamicToken = True
+        Exit Function
+    End If
+    strZeichen = Mid$(strAusdruck, lngPos, 1)
+    If blnInKlasse Then
+    'Zeichenbereiche zuerst prüfen
+    If GetZeichenbereich(strAusdruck, lngPos, lngModifikatoren, strToken, strKategorie, strErklaerung) Then
+        GetDynamicToken = True
+        Exit Function
+    End If
+    'Eigenständige POSIX-Zeichenklassen
+    If strZeichen = "[" Then
+        If GetPosixToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+            GetDynamicToken = True
+            Exit Function
+        End If
+    End If
+End If
+    If strZeichen = "\" Then
+        'Oktale Zeichencodes
+        If GetOctalToken(strAusdruck, lngPos, blnInKlasse, strToken, strKategorie, strErklaerung) Then
+            GetDynamicToken = True
+            Exit Function
+        End If
+        'Unicode-Eigenschaften
+        If GetUnicodeToken(strAusdruck, lngPos, varUnicodeLexikon, strToken, strKategorie, strErklaerung) Then
+            GetDynamicToken = True
+            Exit Function
+        End If
+        'Zeichencodes
+        If GetZeichencodeToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+            GetDynamicToken = True
+            Exit Function
+        End If
+    End If
+    If blnInKlasse Then Exit Function
+    'Rückreferenzen und Unterprogrammaufrufe
+    If strZeichen = "\" Or strZeichen = "(" Then
+        If GetReferenceToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+            GetDynamicToken = True
+            Exit Function
+        End If
+    End If
+    Select Case strZeichen
+        Case "{", "*", "+", "?"
+            GetDynamicToken = GetQuantifizierer(strAusdruck, lngPos, lngModifikatoren, strZeilenende, strToken, strKategorie, strErklaerung)
+        Case "("
+            If GetVerbToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+                GetDynamicToken = True
+                Exit Function
+            End If
+            If GetCalloutToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+                GetDynamicToken = True
+                Exit Function
+            End If
+            If GetCommentToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+                GetDynamicToken = True
+                Exit Function
+            End If
+            If GetGroupToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+                GetDynamicToken = True
+                Exit Function
+            End If
+            If GetSubroutineToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+                GetDynamicToken = True
+                Exit Function
+            End If
+            strErklaerung = vbNullString
+            If GetConditionalToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung) Then
+                GetDynamicToken = True
+                Exit Function
+            End If
+            GetDynamicToken = GetModifierToken(strAusdruck, lngPos, strToken, strKategorie, strErklaerung)
+    End Select
+End Function
+' ----------------------------------------------------------------------
+' Erkennt ignorierten Leerraum und Kommentare abhängig von Modifikatoren und
+' Kontext.
+' ----------------------------------------------------------------------
+Private Function GetExtendedToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByVal blnInKlasse As Boolean, _
+    ByVal blnQuotiert As Boolean, _
+    ByVal lngModifikatoren As Long, _
+    ByVal strZeilenende As String, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim strZeichen As String
+    Dim lngTMP1 As Long
+    If blnQuotiert Then Exit Function
+    If Not ModifikatorAktiv(lngModifikatoren, rmX) Then Exit Function
+    strZeichen = Mid$(strAusdruck, lngPos, 1)
+    'Ignorierter Leerraum
+    If IstErweiterterLeerraum(strZeichen, blnInKlasse, lngModifikatoren) Then
+        lngTMP1 = lngPos + 1
+        Do While lngTMP1 <= Len(strAusdruck)
+            strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+            If Not IstErweiterterLeerraum(strZeichen, blnInKlasse, lngModifikatoren) Then
+                Exit Do
+            End If
+            lngTMP1 = lngTMP1 + 1
+        Loop
+        strToken = Mid$(strAusdruck, lngPos, lngTMP1 - lngPos)
+        strKategorie = "Ignoriert"
+        If blnInKlasse Then
+            strErklaerung = "Ignorierter Leerraum innerhalb einer " & "Zeichenklasse (Modifikator xx)."
+        Else
+            strErklaerung = "Ignorierter Leerraum im erweiterten Modus."
+        End If
+        GetExtendedToken = True
+        Exit Function
+    End If
+    'Zeilenkommentar außerhalb einer Zeichenklasse
+    If Not blnInKlasse And strZeichen = "#" Then
+        lngTMP1 = lngPos + 1
+        Do While lngTMP1 <= Len(strAusdruck)
+            strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+            If IstKommentarende(strAusdruck, lngTMP1, strZeilenende) Then
+                If Not IstErweiterterLeerraum(strZeichen, False, lngModifikatoren) Then
+                    lngTMP1 = lngTMP1 + 1
+                End If
+                Exit Do
+            End If
+            lngTMP1 = lngTMP1 + 1
+        Loop
+        strToken = Mid$(strAusdruck, lngPos, lngTMP1 - lngPos)
+        strKategorie = "Kommentar"
+        strErklaerung = "Zeilenkommentar im erweiterten Modus."
+        GetExtendedToken = True
+    End If
+End Function
+' ----------------------------------------------------------------------
+' Erkennt benannte Gruppen und prüft ihre Namenssyntax.
+' ----------------------------------------------------------------------
+Private Function GetGroupToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim lngStart As Long
+    Dim lngEnde As Long
+    Dim strAbschluss As String
+    Dim strGruppenname As String
+    If Mid$(strAusdruck, lngPos, 4) = "(?<*" Then Exit Function
+    If StrComp(Mid$(strAusdruck, lngPos, 4), "(?P<", vbBinaryCompare) = 0 Then
+        lngStart = lngPos + 4
+        strAbschluss = ">"
+    ElseIf Mid$(strAusdruck, lngPos, 3) = "(?<" Then
+        'Lookbehinds ausschließen
+        Select Case Mid$(strAusdruck, lngPos + 3, 1)
+            Case "=", "!"
+                Exit Function
+        End Select
+        lngStart = lngPos + 3
+        strAbschluss = ">"
+    ElseIf Mid$(strAusdruck, lngPos, 3) = "(?'" Then
+        lngStart = lngPos + 3
+        strAbschluss = "'"
+    Else
+        Exit Function
+    End If
+    lngEnde = InStr(lngStart, strAusdruck, strAbschluss, vbBinaryCompare)
+    If lngEnde = 0 Then
+        strToken = Mid$(strAusdruck, lngPos)
+        strKategorie = "Fehler"
+        strErklaerung = "Benannte Erfassungsgruppe ohne " & "abschließendes Namensbegrenzungszeichen."
+    Else
+        strGruppenname = Mid$(strAusdruck, lngStart, lngEnde - lngStart)
+        strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+        If GruppennameGueltig(strGruppenname) Then
+            strKategorie = "Gruppe"
+            strErklaerung = "Beginn einer benannten " & "Erfassungsgruppe mit dem Namen '" & strGruppenname & "'."
+        Else
+            strKategorie = "Fehler"
+            strErklaerung = "Ungültiger Gruppenname: '" & strGruppenname & "'."
+        End If
+    End If
+    GetGroupToken = True
+End Function
+' ----------------------------------------------------------------------
+' Bestimmt Gruppentyp, Namen und Erfassungseigenschaft unter Berücksichtigung
+' von n.
+' ----------------------------------------------------------------------
+Private Function GetGruppentyp( _
+    ByVal strToken As String, _
+    ByVal blnNoAutoCapture As Boolean, _
+    ByRef strGruppenname As String, _
+    ByRef blnErfassend As Boolean) As String
+    strGruppenname = vbNullString
+    blnErfassend = False
+    Select Case strToken
+        Case "("
+            If blnNoAutoCapture Then
+                GetGruppentyp = "Nichterfassungsgruppe"
+            Else
+                GetGruppentyp = "Erfassungsgruppe"
+                blnErfassend = True
+            End If
+        Case "(?:"
+            GetGruppentyp = "Nichterfassungsgruppe"
+        Case "(?="
+            GetGruppentyp = "Positiver Lookahead"
+        Case "(?!"
+            GetGruppentyp = "Negativer Lookahead"
+        Case "(?<="
+            GetGruppentyp = "Positiver Lookbehind"
+        Case "(?<!"
+            GetGruppentyp = "Negativer Lookbehind"
+        Case "(?>", "(*atomic:"
+            GetGruppentyp = "Atomare Gruppe"
+        Case "(?|"
+            GetGruppentyp = "Branch-Reset-Gruppe"
+        Case "(?*", "(*napla:", "(*non_atomic_positive_lookahead:"
+            GetGruppentyp = "Nichtatomarer positiver Lookahead"
+        Case "(?<*", "(*naplb:", "(*non_atomic_positive_lookbehind:"
+            GetGruppentyp = "Nichtatomarer positiver Lookbehind"
+        Case "(*pla:", "(*positive_lookahead:"
+            GetGruppentyp = "Positiver Lookahead"
+        Case "(*nla:", "(*negative_lookahead:"
+            GetGruppentyp = "Negativer Lookahead"
+        Case "(*plb:", "(*positive_lookbehind:"
+            GetGruppentyp = "Positiver Lookbehind"
+        Case "(*nlb:", "(*negative_lookbehind:"
+            GetGruppentyp = "Negativer Lookbehind"
+        Case "(*sr:", "(*script_run:"
+            GetGruppentyp = "Script-Run-Gruppe"
+        Case "(*asr:", "(*atomic_script_run:"
+            GetGruppentyp = "Atomare Script-Run-Gruppe"
+        Case Else
+            If Left$(strToken, 3) = "(?<" And Right$(strToken, 1) = ">" Then
+                strGruppenname = Mid$(strToken, 4, Len(strToken) - 4)
+                blnErfassend = True
+            ElseIf Left$(strToken, 3) = "(?'" And Right$(strToken, 1) = "'" Then
+                strGruppenname = Mid$(strToken, 4, Len(strToken) - 4)
+                blnErfassend = True
+            ElseIf Left$(strToken, 4) = "(?P<" And Right$(strToken, 1) = ">" Then
+                strGruppenname = Mid$(strToken, 5, Len(strToken) - 5)
+                blnErfassend = True
+            ElseIf Left$(strToken, 3) = "(?(" Then
+                GetGruppentyp = "Bedingte Gruppe"
+            ElseIf Left$(strToken, 2) = "(?" And Right$(strToken, 1) = ":" Then
+                GetGruppentyp = "Modifikatorgruppe"
+            Else
+                GetGruppentyp = "Sonstige Gruppe"
+            End If
+            If blnErfassend Then
+                GetGruppentyp = "Benannte Erfassungsgruppe"
+            End If
+    End Select
+End Function
+' ----------------------------------------------------------------------
+' Erkennt globale und lokale Modifikatorfolgen und prüft ihre Syntax.
+' ----------------------------------------------------------------------
+Private Function GetModifierToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim lngTMP1 As Long
+    Dim strZeichen As String
+    Dim strOptionText As String
+    Dim strBeschreibung As String
+    Dim blnAktivieren As Boolean
+    Dim blnMinusGefunden As Boolean
+    Dim blnReset As Boolean
+    Dim lngAnzahl As Long
+    If Mid$(strAusdruck, lngPos, 2) <> "(?" Then Exit Function
+    lngTMP1 = lngPos + 2
+    blnAktivieren = True
+    'Optionen zurücksetzen
+    If Mid$(strAusdruck, lngTMP1, 1) = "^" Then
+        blnReset = True
+        strBeschreibung = "Optionen i, m, s, x, xx, U und n " & "zurücksetzen. "
+        lngTMP1 = lngTMP1 + 1
+    End If
+    Do While lngTMP1 <= Len(strAusdruck)
+        strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+        Select Case strZeichen
+            Case ")", ":"
+                If lngAnzahl = 0 And Not blnReset And Not blnMinusGefunden Then Exit Function
+                strToken = Mid$(strAusdruck, lngPos, lngTMP1 - lngPos + 1)
+                strKategorie = "Modifikator"
+                If lngAnzahl = 0 And blnMinusGefunden Then
+                    strBeschreibung = "Keine Optionsänderung."
+                End If
+                If strZeichen = ":" Then
+                    strErklaerung = "Lokal begrenzte Optionen: " & Trim$(strBeschreibung)
+                Else
+                    strErklaerung = "Optionsänderung: " & Trim$(strBeschreibung)
+                End If
+                GetModifierToken = True
+                Exit Function
+            Case "-"
+                If blnMinusGefunden Or blnReset Then Exit Function
+                blnMinusGefunden = True
+                blnAktivieren = False
+            Case "i", "m", "s", "x", "U", "J", "n"
+                strOptionText = strZeichen
+                'Erweiterten Modus xx berücksichtigen
+                If strZeichen = "x" Then
+                    If Mid$(strAusdruck, lngTMP1 + 1, 1) = "x" Then
+                        strOptionText = "xx"
+                        lngTMP1 = lngTMP1 + 1
+                    End If
+                End If
+                strBeschreibung = strBeschreibung & ModifierErklaerung(strOptionText, blnAktivieren) & " "
+                lngAnzahl = lngAnzahl + 1
+            Case Else
+                'Kein unterstützter Modifikator
+                Exit Function
+        End Select
+        lngTMP1 = lngTMP1 + 1
+    Loop
+    'Erkannter, aber nicht abgeschlossener Modifikator
+    If lngAnzahl > 0 Or blnReset Then
+        strToken = Mid$(strAusdruck, lngPos)
+        strKategorie = "Fehler"
+        strErklaerung = "Unvollständiger Modifikator: Abschlusszeichen fehlt."
+        GetModifierToken = True
+    End If
+End Function
+' ----------------------------------------------------------------------
+' Ordnet einem Modifikator seine Bitmaske zu.
+' ----------------------------------------------------------------------
+Private Function GetModifikatorMaske( _
+    ByVal strZeichen As String) As Long
+    Select Case strZeichen
+        Case "i": GetModifikatorMaske = rmI
+        Case "m": GetModifikatorMaske = rmM
+        Case "s": GetModifikatorMaske = rmS
+        Case "x": GetModifikatorMaske = rmX
+        Case "xx": GetModifikatorMaske = rmX Or rmXX
+        Case "U": GetModifikatorMaske = rmU
+        Case "J": GetModifikatorMaske = rmJ
+        Case "n": GetModifikatorMaske = rmN
+        Case "r": GetModifikatorMaske = rmR
+    End Select
+End Function
+' ----------------------------------------------------------------------
+' Erkennt Oktal-Escapes unter Berücksichtigung des Klassenkontexts.
+' ----------------------------------------------------------------------
+Private Function GetOctalToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByVal blnInKlasse As Boolean, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim lngTMP1 As Long
+    Dim strZeichen As String
+    Dim strOktalText As String
+    Dim lngCodepoint As Long
+    Dim strDarstellung As String
+    If Mid$(strAusdruck, lngPos, 1) <> "\" Then Exit Function
+    strZeichen = Mid$(strAusdruck, lngPos + 1, 1)
+    If Len(strZeichen) = 0 Then Exit Function
+    If blnInKlasse Then
+        If strZeichen = "8" Or strZeichen = "9" Then
+            strToken = Mid$(strAusdruck, lngPos, 2)
+            strKategorie = "Literal"
+            strErklaerung = "Literale Ziffer " & strZeichen & " innerhalb einer Zeichenklasse."
+            GetOctalToken = True
+            Exit Function
+        End If
+        If Not strZeichen Like "[0-7]" Then Exit Function
+    Else
+        'Außerhalb von Zeichenklassen nur eindeutige Fälle
+        If strZeichen <> "0" Then Exit Function
+    End If
+    'Maximal drei oktale Ziffern übernehmen
+    For lngTMP1 = lngPos + 1 To lngPos + 3
+        strZeichen = Mid$(strAusdruck, lngTMP1, 1)
+        If Len(strZeichen) = 0 Then Exit For
+        If Not strZeichen Like "[0-7]" Then Exit For
+        strOktalText = strOktalText & strZeichen
+        lngCodepoint = lngCodepoint * 8 + CLng(strZeichen)
+    Next lngTMP1
+    strToken = "\" & strOktalText
+    strKategorie = "Zeichencode"
+    Select Case lngCodepoint
+        Case 0
+            strDarstellung = "Nullzeichen (NUL)"
+        Case 7
+            strDarstellung = "Signalzeichen (BEL)"
+        Case 8
+            strDarstellung = "Rückschritt (BS)"
+        Case 9
+            strDarstellung = "Tabulator (TAB)"
+        Case 10
+            strDarstellung = "Zeilenvorschub (LF)"
+        Case 11
+            strDarstellung = "Vertikaler Tabulator (VT)"
+        Case 12
+            strDarstellung = "Seitenvorschub (FF)"
+        Case 13
+            strDarstellung = "Wagenrücklauf (CR)"
+        Case 32
+            strDarstellung = "Leerzeichen"
+        Case 127
+            strDarstellung = "Löschzeichen (DEL)"
+        Case 1 To 31, 128 To 159
+            strDarstellung = "Steuerzeichen"
+        Case Else
+            strDarstellung = "Zeichen '" & ChrW(lngCodepoint) & "'"
+    End Select
+    strErklaerung = "Oktaler Zeichencode " & strOktalText & " (dezimal " & lngCodepoint & ", U+" & Right$("0000" & Hex$(lngCodepoint), 4) & "): " & strDarstellung & "."
+    GetOctalToken = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt POSIX-Zeichenklassen innerhalb einer Zeichenklasse.
+' ----------------------------------------------------------------------
+Private Function GetPosixToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim lngEnde As Long
+    Dim strKlassenname As String
+    Dim strBeschreibung As String
+    Dim blnNegiert As Boolean
+    If Mid$(strAusdruck, lngPos, 2) <> "[:" Then Exit Function
+    lngEnde = InStr(lngPos + 2, strAusdruck, ":]", vbBinaryCompare)
+    If lngEnde = 0 Then Exit Function
+    If InStr(lngPos + 2, strAusdruck, "]", vbBinaryCompare) < lngEnde + 1 Then Exit Function
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 2)
+    strKlassenname = Mid$(strAusdruck, lngPos + 2, lngEnde - lngPos - 2)
+    If Left$(strKlassenname, 1) = "^" Then
+        blnNegiert = True
+        strKlassenname = Mid$(strKlassenname, 2)
+    End If
+    strKategorie = "POSIX-Zeichenklasse"
+    Select Case strKlassenname
+        Case "alnum"
+            strBeschreibung = "Buchstaben und Ziffern"
+        Case "alpha"
+            strBeschreibung = "Buchstaben"
+        Case "ascii"
+            strBeschreibung = "ASCII-Zeichen (0 bis 127)"
+        Case "blank"
+            strBeschreibung = "Horizontale Leerraumzeichen"
+        Case "cntrl"
+            strBeschreibung = "Steuerzeichen"
+        Case "digit"
+            strBeschreibung = "Dezimalziffern"
+        Case "graph"
+            strBeschreibung = "Sichtbare Zeichen ohne Leerzeichen"
+        Case "lower"
+            strBeschreibung = "Kleinbuchstaben"
+        Case "print"
+            strBeschreibung = "Druckbare Zeichen"
+        Case "punct"
+            strBeschreibung = "Satz- und Sonderzeichen"
+        Case "space"
+            strBeschreibung = "Whitespace-Zeichen"
+        Case "upper"
+            strBeschreibung = "Großbuchstaben"
+        Case "word"
+            strBeschreibung = "Wortzeichen"
+        Case "xdigit"
+            strBeschreibung = "Hexadezimalziffern"
+        Case Else
+            strKategorie = "Fehler"
+            strErklaerung = "Unbekannte POSIX-Zeichenklasse: '" & strKlassenname & "'."
+            GetPosixToken = True
+            Exit Function
+    End Select
+    If blnNegiert Then
+        strErklaerung = "Ein Zeichen außerhalb der " & "POSIX-Zeichenklasse '" & strKlassenname & "' (" & strBeschreibung & ")."
+    Else
+        strErklaerung = "Ein Zeichen aus der " & "POSIX-Zeichenklasse '" & strKlassenname & "' (" & strBeschreibung & ")."
+    End If
+    GetPosixToken = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt Quantifizierer mit geschweiften Klammern einschließlich Grenzen und
+' Suffix.
+' ----------------------------------------------------------------------
+Private Function GetQuantifizierer( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByVal lngModifikatoren As Long, _
+    ByVal strZeilenende As String, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Const MaxWiederholungen As String = "65535"
+    Dim lngEnde As Long
+    Dim strInhalt As String
+    Dim astrTeile() As String
+    Dim strZusatz As String
+    Dim strMinimum As String
+    Dim strMaximum As String
+    Dim strFehlertext As String
+    Dim lngZusatzPos As Long
+    Dim strBasiszeichen As String
+    strBasiszeichen = Mid$(strAusdruck, lngPos, 1)
+    If strBasiszeichen <> "{" Then
+        lngEnde = lngPos
+        Select Case strBasiszeichen
+            Case "*": strErklaerung = "Null oder mehr Wiederholungen."
+            Case "+": strErklaerung = "Eine oder mehr Wiederholungen."
+            Case "?": strErklaerung = "Null oder eine Wiederholung."
+            Case Else: Exit Function
+        End Select
+    Else
+    lngEnde = InStr(lngPos + 1, strAusdruck, "}")
+    If lngEnde = 0 Then Exit Function
+    strInhalt = Mid$(strAusdruck, lngPos + 1, lngEnde - lngPos - 1)
+    If Len(strInhalt) = 0 Then Exit Function
+    astrTeile = Split(strInhalt, ",")
+    Dim lngTMP1 As Long
+    For lngTMP1 = LBound(astrTeile) To UBound(astrTeile)
+        astrTeile(lngTMP1) = Trim$(Replace(astrTeile(lngTMP1), vbTab, " "))
+    Next lngTMP1
+    Select Case UBound(astrTeile)
+        Case 0
+            If Not NurZiffern(astrTeile(0)) Then Exit Function
+            strMinimum = astrTeile(0)
+            strMaximum = astrTeile(0)
+            strErklaerung = "Genau " & strMinimum & " Wiederholungen."
+        Case 1
+            If Len(astrTeile(0)) = 0 Then
+                If Len(astrTeile(1)) = 0 Then Exit Function
+                strMinimum = "0"
+            Else
+                If Not NurZiffern(astrTeile(0)) Then Exit Function
+                strMinimum = astrTeile(0)
+            End If
+            If astrTeile(1) = vbNullString Then
+                strErklaerung = "Mindestens " & strMinimum & " Wiederholungen."
+            Else
+                If Not NurZiffern(astrTeile(1)) Then Exit Function
+                strMaximum = astrTeile(1)
+                strErklaerung = "Mindestens " & strMinimum & ", höchstens " & strMaximum & " Wiederholungen."
+            End If
+        Case Else
+            Exit Function
+    End Select
+    'Wertebereiche prüfen
+    If VergleicheGanzzahlen(strMinimum, MaxWiederholungen) > 0 Then
+        strFehlertext = "Die Untergrenze überschreitet " & "den zulässigen Maximalwert von " & MaxWiederholungen & "."
+    ElseIf Len(strMaximum) > 0 Then
+        If VergleicheGanzzahlen(strMaximum, MaxWiederholungen) > 0 Then
+            strFehlertext = "Die Obergrenze überschreitet " & "den zulässigen Maximalwert von " & MaxWiederholungen & "."
+        ElseIf VergleicheGanzzahlen(strMinimum, strMaximum) > 0 Then
+            strFehlertext = "Die Untergrenze " & strMinimum & " ist größer als die Obergrenze " & strMaximum & "."
+        End If
+    End If
+    End If
+    'Zusatz berücksichtigen
+    lngZusatzPos = lngEnde + 1
+    If ModifikatorAktiv(lngModifikatoren, rmX) Then
+        lngZusatzPos = UeberspringeErweitert(strAusdruck, lngZusatzPos, lngModifikatoren, strZeilenende)
+    End If
+    strZusatz = Mid$(strAusdruck, lngZusatzPos, 1)
+    Select Case strZusatz
+        Case "?"
+            lngEnde = lngZusatzPos
+            strErklaerung = strErklaerung & " Zusatz ?: kehrt die Standardgierigkeit um."
+        Case "+"
+            lngEnde = lngZusatzPos
+            strErklaerung = strErklaerung & " Possessiv: ohne Rückgabe " & "bereits erfasster Zeichen."
+    End Select
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+    If Len(strFehlertext) > 0 Then
+        strKategorie = "Fehler"
+        strErklaerung = strFehlertext
+    Else
+        strKategorie = "Quantifizierer"
+    End If
+    GetQuantifizierer = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt numerische und benannte Referenzformen sowie entsprechende
+' Unterprogrammaufrufe.
+' ----------------------------------------------------------------------
+Private Function GetReferenceToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim strPraefix As String
+    Dim strZeichen As String
+    Dim strInhalt As String
+    Dim strAbschluss As String
+    Dim lngStart As Long
+    Dim lngEnde As Long
+    Dim blnNumerisch As Boolean
+    Dim blnRelativ As Boolean
+    Dim blnUnterprogramm As Boolean
+    Dim blnNurName As Boolean
+    Dim blnDirekt As Boolean
+    Dim strOktalTeil As String
+    Dim strRest As String
+    Dim lngTMP1 As Long
+    Dim strZiffernfolge As String
+    strPraefix = Mid$(strAusdruck, lngPos, 2)
+    'Python-Schreibweise
+    If StrComp(Mid$(strAusdruck, lngPos, 4), "(?P=", vbBinaryCompare) = 0 Then
+        lngStart = lngPos + 4
+        strAbschluss = ")"
+        blnNurName = True
+    ElseIf StrComp(strPraefix, "\k", vbBinaryCompare) = 0 Then
+        lngStart = lngPos + 3
+        blnNurName = True
+        Select Case Mid$(strAusdruck, lngPos + 2, 1)
+            Case "<"
+                strAbschluss = ">"
+            Case "'"
+                strAbschluss = "'"
+            Case "{"
+                strAbschluss = "}"
+            Case Else
+                Exit Function
+        End Select
+    ElseIf StrComp(strPraefix, "\g", vbBinaryCompare) = 0 Then
+        lngStart = lngPos + 3
+        Select Case Mid$(strAusdruck, lngPos + 2, 1)
+            Case "{"
+                strAbschluss = "}"
+            Case "<"
+                strAbschluss = ">"
+                blnUnterprogramm = True
+            Case "'"
+                strAbschluss = "'"
+                blnUnterprogramm = True
+            Case "-", "0" To "9"
+                lngStart = lngPos + 2
+            Case Else
+                Exit Function
+        End Select
+    ElseIf Left$(strPraefix, 1) = "\" Then
+        strZeichen = Mid$(strAusdruck, lngPos + 1, 1)
+        If Len(strZeichen) = 0 Then Exit Function
+        If Not strZeichen Like "[1-9]" Then Exit Function
+        lngStart = lngPos + 1
+        blnDirekt = True
+    Else
+        Exit Function
+    End If
+    'Inhalt der Referenz ermitteln
+    If Len(strAbschluss) > 0 Then
+        lngEnde = InStr(lngStart, strAusdruck, strAbschluss, vbBinaryCompare)
+        If lngEnde = 0 Then
+            strToken = Mid$(strAusdruck, lngPos)
+            strKategorie = "Fehler"
+            strErklaerung = "Unvollständige Gruppenreferenz: " & "Abschlusszeichen fehlt."
+            GetReferenceToken = True
+            Exit Function
+        End If
+        strInhalt = Mid$(strAusdruck, lngStart, lngEnde - lngStart)
+    Else
+        lngEnde = lngStart
+        If Mid$(strAusdruck, lngEnde, 1) = "-" Then
+            lngEnde = lngEnde + 1
+        End If
+        Do While lngEnde <= Len(strAusdruck)
+            strZeichen = Mid$(strAusdruck, lngEnde, 1)
+            If Not strZeichen Like "[0-9]" Then Exit Do
+            lngEnde = lngEnde + 1
+        Loop
+        strInhalt = Mid$(strAusdruck, lngStart, lngEnde - lngStart)
+        lngEnde = lngEnde - 1
+    End If
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+    'Art der Referenz bestimmen
+    If NurZiffern(strInhalt) Then
+        blnNumerisch = True
+    ElseIf Left$(strInhalt, 1) = "-" Or Left$(strInhalt, 1) = "+" Then
+        blnNumerisch = NurZiffern(Mid$(strInhalt, 2))
+        blnRelativ = blnNumerisch
+    End If
+    If blnNumerisch Then
+        If blnRelativ Then
+            strZiffernfolge = Mid$(strInhalt, 2)
+        Else
+            strZiffernfolge = strInhalt
+        End If
+    End If
+    strKategorie = "Rückreferenz"
+    If blnUnterprogramm Then
+        strKategorie = "Unterprogrammaufruf"
+    End If
+    If Len(strInhalt) = 0 Then
+        strKategorie = "Fehler"
+        strErklaerung = "Leere Gruppenreferenz."
+    ElseIf blnNumerisch And blnNurName Then
+        strKategorie = "Fehler"
+        strErklaerung = "Hier wird ein Gruppenname erwartet."
+    ElseIf blnNumerisch Then
+        If blnDirekt And Len(strInhalt) > 1 Then
+    If Left$(strInhalt, 1) Like "[1-7]" Then
+        strKategorie = "Mehrdeutig"
+        'Maximal drei oktale Ziffern übernehmen
+        For lngTMP1 = 1 To Len(strInhalt)
+            If lngTMP1 > 3 Then Exit For
+            strZeichen = Mid$(strInhalt, lngTMP1, 1)
+            If Not strZeichen Like "[0-7]" Then Exit For
+            strOktalTeil = strOktalTeil & strZeichen
+        Next lngTMP1
+        strRest = Mid$(strInhalt, Len(strOktalTeil) + 1)
+        strErklaerung = "Numerische Rückreferenz auf Gruppe " & strInhalt & " oder oktaler Zeichencode \" & strOktalTeil & "."
+        If Len(strRest) > 0 Then
+            strErklaerung = strErklaerung & " Bei oktaler Interpretation folgen " & "die literalen Zeichen '" & strRest & "'."
+        End If
+        strErklaerung = strErklaerung & " Abhängig vom Gruppenkontext."
+    Else
+        strKategorie = "Rückreferenz"
+        strErklaerung = "Numerische Rückreferenz auf Gruppe " & strInhalt & ". Eine oktale Interpretation " & "ist nicht möglich. Die Existenz der " & "Gruppe muss geprüft werden."
+    End If
+        ElseIf VergleicheGanzzahlen(strZiffernfolge, "0") = 0 Then
+            If blnUnterprogramm And Not blnRelativ Then
+                strErklaerung = "Aufruf des gesamten Patterns."
+            Else
+                strKategorie = "Fehler"
+                strErklaerung = "Ungültige Gruppenreferenz: " & strInhalt & "."
+            End If
+        ElseIf blnRelativ Then
+            If blnUnterprogramm Then
+                strErklaerung = "Relativer Unterprogrammaufruf " & "mit dem Gruppenoffset " & strInhalt & "."
+            Else
+                strErklaerung = "Relative Rückreferenz " & "mit dem Gruppenoffset " & strInhalt & "."
+            End If
+        Else
+            If blnUnterprogramm Then
+                strErklaerung = "Unterprogrammaufruf der " & "Gruppe " & strInhalt & "."
+            Else
+                strErklaerung = "Rückreferenz auf den erfassten " & "Inhalt der Gruppe " & strInhalt & "."
+            End If
+        End If
+    ElseIf GruppennameGueltig(strInhalt) Then
+        If blnUnterprogramm Then
+            strErklaerung = "Unterprogrammaufruf der benannten " & "Gruppe '" & strInhalt & "'."
+        Else
+            strErklaerung = "Rückreferenz auf den erfassten " & "Inhalt der Gruppe '" & strInhalt & "'."
+        End If
+    Else
+        strKategorie = "Fehler"
+        strErklaerung = "Ungültige Gruppenreferenz: '" & strInhalt & "'."
+    End If
+    GetReferenceToken = True
+End Function
+' ----------------------------------------------------------------------
+' Zerlegt Referenzsyntax in Referenztyp und Zielangabe.
+' ----------------------------------------------------------------------
+Private Function GetReferenzInfo( _
+    ByVal strToken As String, _
+    ByRef strInhalt As String, _
+    ByRef blnUnterprogramm As Boolean, _
+    ByRef blnNumerisch As Boolean, _
+    ByRef blnRelativ As Boolean, _
+    ByRef blnGesamtpattern As Boolean) As Boolean
+    strInhalt = vbNullString
+    blnUnterprogramm = False
+    blnNumerisch = False
+    blnRelativ = False
+    blnGesamtpattern = False
+    Select Case True
+        Case strToken = "(?R)" Or strToken = "(?0)"
+            blnUnterprogramm = True
+            blnNumerisch = True
+            blnGesamtpattern = True
+            strInhalt = "0"
+        Case Left$(strToken, 4) = "(?P="
+            strInhalt = Mid$(strToken, 5, Len(strToken) - 5)
+        Case Left$(strToken, 4) = "(?P>"
+            blnUnterprogramm = True
+            strInhalt = Mid$(strToken, 5, Len(strToken) - 5)
+        Case Left$(strToken, 3) = "(?&"
+            blnUnterprogramm = True
+            strInhalt = Mid$(strToken, 4, Len(strToken) - 4)
+        Case Left$(strToken, 3) = "\k<", Left$(strToken, 3) = "\k'", Left$(strToken, 3) = "\k{"
+            strInhalt = Mid$(strToken, 4, Len(strToken) - 4)
+        Case Left$(strToken, 3) = "\g<", Left$(strToken, 3) = "\g'"
+            blnUnterprogramm = True
+            strInhalt = Mid$(strToken, 4, Len(strToken) - 4)
+        Case Left$(strToken, 3) = "\g{"
+            strInhalt = Mid$(strToken, 4, Len(strToken) - 4)
+        Case Left$(strToken, 2) = "\g"
+            strInhalt = Mid$(strToken, 3)
+        Case Left$(strToken, 2) = "(?" And Right$(strToken, 1) = ")"
+            blnUnterprogramm = True
+            strInhalt = Mid$(strToken, 3, Len(strToken) - 3)
+        Case Left$(strToken, 1) = "\"
+            strInhalt = Mid$(strToken, 2)
+            If Not NurZiffern(strInhalt) Then Exit Function
+        Case Else
+            Exit Function
+    End Select
+    If Len(strInhalt) = 0 Then Exit Function
+    Select Case Left$(strInhalt, 1)
+        Case "+", "-"
+            blnRelativ = True
+            blnNumerisch = NurZiffern(Mid$(strInhalt, 2))
+            If Not blnNumerisch Then Exit Function
+        Case Else
+            blnNumerisch = NurZiffern(strInhalt)
+    End Select
+    If blnUnterprogramm And blnNumerisch And Not blnRelativ Then
+        blnGesamtpattern = VergleicheGanzzahlen(strInhalt, "0") = 0
+    End If
+    GetReferenzInfo = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt Rekursions- und Unterprogrammaufrufe in Gruppenform.
+' ----------------------------------------------------------------------
+Private Function GetSubroutineToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim lngStart As Long
+    Dim lngEnde As Long
+    Dim strZeichen As String
+    Dim strInhalt As String
+    Dim blnBenannt As Boolean
+    Dim blnRelativ As Boolean
+    Dim blnGueltig As Boolean
+    If Mid$(strAusdruck, lngPos, 2) <> "(?" Then Exit Function
+    lngStart = lngPos + 2
+    strZeichen = Mid$(strAusdruck, lngStart, 1)
+    If StrComp(strZeichen, "R", vbBinaryCompare) = 0 Then
+        If Mid$(strAusdruck, lngStart + 1, 1) <> ")" Then Exit Function
+    ElseIf strZeichen = "&" Then
+        blnBenannt = True
+        lngStart = lngStart + 1
+    ElseIf StrComp(Mid$(strAusdruck, lngStart, 2), "P>", vbBinaryCompare) = 0 Then
+        blnBenannt = True
+        lngStart = lngStart + 2
+    ElseIf strZeichen = "+" Or strZeichen = "-" Then
+        'Abgrenzung gegenüber Modifikatoren wie (?-i)
+        If Not NurZiffern(Mid$(strAusdruck, lngStart + 1, 1)) Then
+            Exit Function
+        End If
+        blnRelativ = True
+    ElseIf Not NurZiffern(strZeichen) Then
+        Exit Function
+    End If
+    lngEnde = InStr(lngStart, strAusdruck, ")", vbBinaryCompare)
+    If lngEnde = 0 Then
+        strToken = Mid$(strAusdruck, lngPos)
+        strKategorie = "Fehler"
+        strErklaerung = "Unvollständiger Unterprogrammaufruf: " & "Schließende Klammer fehlt."
+        GetSubroutineToken = True
+        Exit Function
+    End If
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+    strInhalt = Mid$(strAusdruck, lngStart, lngEnde - lngStart)
+    strKategorie = "Unterprogrammaufruf"
+    If blnBenannt Then
+        blnGueltig = GruppennameGueltig(strInhalt)
+        If blnGueltig Then
+            strErklaerung = "Erneute Ausführung des Patterns " & "der benannten Gruppe '" & strInhalt & "'."
+        End If
+    ElseIf blnRelativ Then
+        blnGueltig = NurZiffern(Mid$(strInhalt, 2))
+        If blnGueltig Then
+            blnGueltig = (Val(strInhalt) <> 0)
+        End If
+        If blnGueltig Then
+            strErklaerung = "Relativer Unterprogrammaufruf " & "mit dem Gruppenoffset " & strInhalt & "."
+        End If
+    ElseIf StrComp(strInhalt, "R", vbBinaryCompare) = 0 Then
+        blnGueltig = True
+        strKategorie = "Rekursion"
+        strErklaerung = "Rekursiver Aufruf des gesamten Patterns."
+    ElseIf NurZiffern(strInhalt) Then
+        blnGueltig = True
+        If Val(strInhalt) = 0 Then
+            strKategorie = "Rekursion"
+            strErklaerung = "Rekursiver Aufruf des gesamten Patterns."
+        Else
+            strErklaerung = "Erneute Ausführung des Patterns " & "der Gruppe " & strInhalt & "."
+        End If
+    End If
+    If Not blnGueltig Then
+        strKategorie = "Fehler"
+        strErklaerung = "Ungültiger Unterprogrammaufruf: '" & strInhalt & "'."
+    End If
+    GetSubroutineToken = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt Unicode-Eigenschaftsausdrücke und verwendet das Unicode-Lexikon zur
+' Erklärung.
+' ----------------------------------------------------------------------
+Private Function GetUnicodeToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef varUnicodeLexikon As Variant, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim strPraefix As String
+    Dim strEigenschaft As String
+    Dim strBeschreibung As String
+    Dim lngEnde As Long
+    Dim lngTMP1 As Long
+    Dim blnNegiert As Boolean
+    Dim blnGefunden As Boolean
+    strPraefix = Mid$(strAusdruck, lngPos, 2)
+    If StrComp(strPraefix, "\p", vbBinaryCompare) <> 0 And StrComp(strPraefix, "\P", vbBinaryCompare) <> 0 Then
+        Exit Function
+    End If
+    blnNegiert = (StrComp(strPraefix, "\P", vbBinaryCompare) = 0)
+    If Mid$(strAusdruck, lngPos + 2, 1) = "{" Then
+        lngEnde = InStr(lngPos + 3, strAusdruck, "}")
+        If lngEnde = 0 Then
+            strToken = Mid$(strAusdruck, lngPos)
+            strKategorie = "Fehler"
+            strErklaerung = "Unvollständige Unicode-Eigenschaft: " & "Schließende geschweifte Klammer fehlt."
+            GetUnicodeToken = True
+            Exit Function
+        End If
+        strEigenschaft = Mid$(strAusdruck, lngPos + 3, lngEnde - lngPos - 3)
+        If Left$(strEigenschaft, 1) = "^" Then
+            blnNegiert = Not blnNegiert
+            strEigenschaft = Mid$(strEigenschaft, 2)
+        End If
+    Else
+        strEigenschaft = Mid$(strAusdruck, lngPos + 2, 1)
+        lngEnde = lngPos + 2
+    End If
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+    If Len(strEigenschaft) = 0 Then
+        strKategorie = "Fehler"
+        strErklaerung = "Es wurde keine Unicode-Eigenschaft angegeben."
+        GetUnicodeToken = True
+        Exit Function
+    End If
+    strKategorie = "Unicode-Eigenschaft"
+    'Eigenschaft im Unicode-Lexikon suchen
+    For lngTMP1 = 1 To UBound(varUnicodeLexikon, 1)
+        If StrComp(CStr(varUnicodeLexikon(lngTMP1, 1)), strEigenschaft, vbTextCompare) = 0 Then
+            strBeschreibung = CStr(varUnicodeLexikon(lngTMP1, 3))
+            blnGefunden = True
+            Exit For
+        End If
+    Next lngTMP1
+    If blnGefunden Then
+        If blnNegiert Then
+            strErklaerung = "Ein Zeichen ohne die Unicode-Eigenschaft: " & strBeschreibung
+        Else
+            strErklaerung = "Ein Zeichen mit der Unicode-Eigenschaft: " & strBeschreibung
+        End If
+    Else
+        If blnNegiert Then
+            strErklaerung = "Negierte Unicode-Eigenschaft '" & strEigenschaft & "'; nicht im Lexikon enthalten."
+        Else
+            strErklaerung = "Unicode-Eigenschaft '" & strEigenschaft & "'; nicht im Lexikon enthalten."
+        End If
+    End If
+    GetUnicodeToken = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt Kontrollverben und Startoptionen einschließlich Argumenten und
+' Syntaxdiagnosen.
+' ----------------------------------------------------------------------
+Private Function GetVerbToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Const MaxRessourcenwert As String = "4294967289"
+    Dim lngEnde As Long
+    Dim lngTrennPos As Long
+    Dim strInhalt As String
+    Dim strVerbName As String
+    Dim strArgument As String
+    Dim strTrenner As String
+    Dim strBeschreibung As String
+    Dim blnArgumentErlaubt As Boolean
+    Dim blnArgumentErforderlich As Boolean
+    Dim blnNumerischesArgument As Boolean
+    If Mid$(strAusdruck, lngPos, 2) <> "(*" Then Exit Function
+    If IstVerbSondergruppe(Mid$(strAusdruck, lngPos + 2)) Then
+        Exit Function
+    End If
+    lngEnde = InStr(lngPos + 2, strAusdruck, ")", vbBinaryCompare)
+    If lngEnde = 0 Then
+        strToken = Mid$(strAusdruck, lngPos)
+        strKategorie = "Fehler"
+        strErklaerung = "Unvollständiges PCRE2-Konstrukt: " & "Schließende Klammer fehlt."
+        GetVerbToken = True
+        Exit Function
+    End If
+    strInhalt = Mid$(strAusdruck, lngPos + 2, lngEnde - lngPos - 2)
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+    'Name und Argument trennen
+    lngTrennPos = InStr(1, strInhalt, ":", vbBinaryCompare)
+    If lngTrennPos = 0 Then
+        lngTrennPos = InStr(1, strInhalt, "=", vbBinaryCompare)
+    End If
+    If lngTrennPos > 0 Then
+        strVerbName = Left$(strInhalt, lngTrennPos - 1)
+        strTrenner = Mid$(strInhalt, lngTrennPos, 1)
+        strArgument = Mid$(strInhalt, lngTrennPos + 1)
+    Else
+        strVerbName = strInhalt
+    End If
+    'Kurzform (*:Name)
+    If strVerbName = "" And strTrenner = ":" Then
+        strVerbName = "MARK"
+    End If
+    strKategorie = "Backtracking-Steuerung"
+    Select Case strVerbName
+        Case "ACCEPT"
+            strBeschreibung = "Aktuellen Treffer sofort akzeptieren."
+            blnArgumentErlaubt = True
+        Case "FAIL", "F"
+            strBeschreibung = "Aktuellen Suchpfad sofort " & "scheitern lassen."
+            blnArgumentErlaubt = True
+        Case "COMMIT"
+            strBeschreibung = "Bei anschließendem Scheitern " & "die gesamte Suche abbrechen."
+            blnArgumentErlaubt = True
+        Case "PRUNE"
+            strBeschreibung = "Beim Backtracking den aktuellen " & "Suchversuch aufgeben."
+            blnArgumentErlaubt = True
+        Case "SKIP"
+            strBeschreibung = "Beim Backtracking den aktuellen " & "Suchversuch aufgeben und die " & "nächste Startposition beeinflussen."
+            blnArgumentErlaubt = True
+        Case "THEN"
+            strBeschreibung = "Beim Backtracking zur nächsten " & "Alternative der umgebenden " & "Alternativgruppe wechseln."
+            blnArgumentErlaubt = True
+        Case "MARK"
+            strKategorie = "Markierung"
+            strBeschreibung = "Eine benannte Position " & "im Pattern markieren."
+            blnArgumentErlaubt = True
+            blnArgumentErforderlich = True
+        Case "UTF"
+            strKategorie = "Startoption"
+            strBeschreibung = "UTF-Modus aktivieren."
+        Case "UCP"
+            strKategorie = "Startoption"
+            strBeschreibung = "Unicode-Zeicheneigenschaften " & "für Zeichenklassen verwenden."
+        Case "CR"
+            strKategorie = "Startoption"
+            strBeschreibung = "CR als Zeilenumbruch verwenden."
+        Case "LF"
+            strKategorie = "Startoption"
+            strBeschreibung = "LF als Zeilenumbruch verwenden."
+        Case "CRLF"
+            strKategorie = "Startoption"
+            strBeschreibung = "CRLF als Zeilenumbruch verwenden."
+        Case "ANYCRLF"
+            strKategorie = "Startoption"
+            strBeschreibung = "CR, LF und CRLF als " & "Zeilenumbrüche verwenden."
+        Case "ANY"
+            strKategorie = "Startoption"
+            strBeschreibung = "Alle unterstützten Unicode-" & "Zeilenumbrüche berücksichtigen."
+        Case "NUL"
+            strKategorie = "Startoption"
+            strBeschreibung = "Das Nullzeichen als " & "Zeilenumbruch verwenden."
+        Case "BSR_ANYCRLF"
+            strKategorie = "Startoption"
+            strBeschreibung = "\R auf CR, LF und CRLF beschränken."
+        Case "BSR_UNICODE"
+            strKategorie = "Startoption"
+            strBeschreibung = "\R erkennt alle unterstützten " & "Unicode-Zeilenumbrüche."
+        Case "NO_AUTO_POSSESS"
+            strKategorie = "Startoption"
+            strBeschreibung = "Automatische Umwandlung in " & "possessive Quantifizierer deaktivieren."
+        Case "NO_START_OPT"
+            strKategorie = "Startoption"
+            strBeschreibung = "Optimierungen für den " & "Suchbeginn deaktivieren."
+        Case "NO_DOTSTAR_ANCHOR"
+            strKategorie = "Startoption"
+            strBeschreibung = "Automatische Verankerung " & "durch .* deaktivieren."
+        Case "NO_JIT"
+            strKategorie = "Startoption"
+            strBeschreibung = "JIT-Kompilierung deaktivieren."
+        Case "NOTEMPTY"
+            strKategorie = "Startoption"
+            strBeschreibung = "Leere Treffer ausschließen."
+        Case "NOTEMPTY_ATSTART"
+            strKategorie = "Startoption"
+            strBeschreibung = "Leere Treffer an der " & "ursprünglichen Startposition ausschließen."
+        Case "LIMIT_MATCH"
+            strKategorie = "Ressourcenbegrenzung"
+            strBeschreibung = "Maximalen Suchaufwand begrenzen."
+            blnNumerischesArgument = True
+        Case "LIMIT_DEPTH", "LIMIT_RECURSION"
+            strKategorie = "Ressourcenbegrenzung"
+            strBeschreibung = "Maximale Verschachtelungstiefe " & "der internen Verarbeitung begrenzen."
+            blnNumerischesArgument = True
+        Case "LIMIT_HEAP"
+            strKategorie = "Ressourcenbegrenzung"
+            strBeschreibung = "Maximalen Heap-Speicher " & "in KiB begrenzen."
+            blnNumerischesArgument = True
+        Case Else
+            strKategorie = "Fehler"
+            strErklaerung = "Unbekanntes PCRE2-Konstrukt: '" & strVerbName & "'."
+            GetVerbToken = True
+            Exit Function
+    End Select
+    'Argumente prüfen
+    If blnNumerischesArgument Then
+        If strTrenner <> "=" Then
+            strKategorie = "Fehler"
+            strErklaerung = "Für " & strVerbName & " wird ein numerisches Argument " & "nach einem Gleichheitszeichen erwartet."
+        ElseIf Not NurZiffern(strArgument) Then
+            strKategorie = "Fehler"
+            strErklaerung = "Ungültiger numerischer Grenzwert: '" & strArgument & "'."
+        ElseIf VergleicheGanzzahlen(strArgument, MaxRessourcenwert) > 0 Then
+            strKategorie = "Fehler"
+            strErklaerung = "Der numerische Grenzwert '" & strArgument & "' überschreitet den " & "zulässigen Maximalwert von " & MaxRessourcenwert & "."
+        Else
+            strErklaerung = strBeschreibung & " Grenzwert: " & strArgument & "."
+        End If
+    ElseIf blnArgumentErlaubt Then
+        If strTrenner = "" And Not blnArgumentErforderlich Then
+            strErklaerung = strBeschreibung
+        ElseIf strTrenner = "=" Then
+            strKategorie = "Fehler"
+            strErklaerung = "Das Verb " & strVerbName & " erlaubt kein Gleichheitszeichen als Argumenttrenner; " & "ein Name wird mit Doppelpunkt eingeleitet."
+        ElseIf blnArgumentErforderlich And (strTrenner <> ":" Or Len(strArgument) = 0) Then
+            strKategorie = "Fehler"
+            strErklaerung = "Für " & strVerbName & " wird ein nicht leerer Name " & "nach einem Doppelpunkt erwartet."
+        ElseIf Len(strArgument) = 0 Then
+            strErklaerung = strBeschreibung & " Leeres Argument."
+        ElseIf strVerbName = "SKIP" Then
+            strErklaerung = strBeschreibung & " Bezug auf die Markierung '" & strArgument & "'."
+        Else
+            strErklaerung = strBeschreibung & " Name: '" & strArgument & "'."
+        End If
+    ElseIf strTrenner <> "" Then
+        strKategorie = "Fehler"
+        strErklaerung = "Das Konstrukt " & strVerbName & " erlaubt kein Argument."
+    Else
+        strErklaerung = strBeschreibung
+    End If
+    GetVerbToken = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt und prüft Bereichsausdrücke innerhalb einer Zeichenklasse.
+' ----------------------------------------------------------------------
+Private Function GetZeichenbereich( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByVal lngModifikatoren As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim strTokenVon As String
+    Dim strTokenBis As String
+    Dim lngCodeVon As Long
+    Dim lngCodeBis As Long
+    Dim lngTrennPos As Long
+    Dim lngBisPos As Long
+    If Not GetBereichsgrenze(strAusdruck, lngPos, strTokenVon, lngCodeVon) Then Exit Function
+    lngTrennPos = lngPos + Len(strTokenVon)
+    If ModifikatorAktiv(lngModifikatoren, rmXX) Then
+        lngTrennPos = UeberspringeHorizontal(strAusdruck, lngTrennPos)
+    End If
+    If Mid$(strAusdruck, lngTrennPos, 1) <> "-" Then Exit Function
+    lngBisPos = lngTrennPos + 1
+    If ModifikatorAktiv(lngModifikatoren, rmXX) Then
+        lngBisPos = UeberspringeHorizontal(strAusdruck, lngBisPos)
+    End If
+    If Not GetBereichsgrenze(strAusdruck, lngBisPos, strTokenBis, lngCodeBis) Then Exit Function
+    strToken = Mid$(strAusdruck, lngPos, lngBisPos + Len(strTokenBis) - lngPos)
+    strKategorie = "Zeichenbereich"
+    If lngCodeVon < 0 Or lngCodeBis < 0 Then
+        strKategorie = "Fehler"
+        strErklaerung = "Ungültiger Zeichenbereich: " & "Beide Bereichsgrenzen müssen " & "einzelne Zeichen sein."
+    ElseIf lngCodeVon > lngCodeBis Then
+        strKategorie = "Fehler"
+        strErklaerung = "Ungültiger Zeichenbereich: " & UnicodeHex(lngCodeVon) & " liegt nach " & UnicodeHex(lngCodeBis) & "."
+    Else
+        strErklaerung = "Zeichenbereich von " & UnicodeHex(lngCodeVon) & " bis " & UnicodeHex(lngCodeBis) & " (dezimal " & lngCodeVon & " bis " & lngCodeBis & "; " & Format$(lngCodeBis - lngCodeVon + 1, "0") & " Codepoints)."
+    End If
+    GetZeichenbereich = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt numerische und Steuerzeichen-Escapes und erzeugt passende
+' Erklärungen.
+' ----------------------------------------------------------------------
+Private Function GetZeichencodeToken( _
+    ByVal strAusdruck As String, _
+    ByVal lngPos As Long, _
+    ByRef strToken As String, _
+    ByRef strKategorie As String, _
+    ByRef strErklaerung As String) As Boolean
+    Dim strPraefix As String
+    Dim strInhalt As String
+    Dim strZeichen As String
+    Dim lngEnde As Long
+    Dim lngBasis As Long
+    Dim lngCodepoint As Long
+    strPraefix = Mid$(strAusdruck, lngPos, 2)
+    Select Case strPraefix
+        Case "\x"
+            lngBasis = 16
+            If Mid$(strAusdruck, lngPos + 2, 1) = "{" Then
+                lngEnde = InStr(lngPos + 3, strAusdruck, "}")
+                If lngEnde = 0 Then Exit Function
+                strInhalt = Mid$(strAusdruck, lngPos + 3, lngEnde - lngPos - 3)
+            Else
+                'Bis zu zwei Hexadezimalziffern
+                lngEnde = lngPos + 1
+                Do While lngEnde < lngPos + 3 And lngEnde < Len(strAusdruck)
+                    strZeichen = Mid$(strAusdruck, lngEnde + 1, 1)
+                    If InStr(1, "0123456789ABCDEF", UCase$(strZeichen), vbBinaryCompare) = 0 Then
+                        Exit Do
+                    End If
+                    lngEnde = lngEnde + 1
+                Loop
+                strInhalt = Mid$(strAusdruck, lngPos + 2, lngEnde - lngPos - 1)
+            End If
+        Case "\o"
+            lngBasis = 8
+            If Mid$(strAusdruck, lngPos + 2, 1) <> "{" Then Exit Function
+            lngEnde = InStr(lngPos + 3, strAusdruck, "}")
+            If lngEnde = 0 Then Exit Function
+            strInhalt = Mid$(strAusdruck, lngPos + 3, lngEnde - lngPos - 3)
+        Case "\c"
+            strZeichen = Mid$(strAusdruck, lngPos + 2, 1)
+            If Len(strZeichen) = 0 Then Exit Function
+            strToken = Mid$(strAusdruck, lngPos, 3)
+            If AscW(strZeichen) < 32 Or AscW(strZeichen) > 126 Then
+                strKategorie = "Fehler"
+                strErklaerung = "Ungültiges Steuerzeichen."
+            Else
+                lngCodepoint = AscW(UCase$(strZeichen)) Xor 64
+                strKategorie = "Steuerzeichen"
+                strErklaerung = "Steuerzeichen mit dem Code " & lngCodepoint & " (U+" & Right$("0000" & Hex$(lngCodepoint), 4) & ")."
+            End If
+            GetZeichencodeToken = True
+            Exit Function
+        Case Else
+            Exit Function
+    End Select
+    strToken = Mid$(strAusdruck, lngPos, lngEnde - lngPos + 1)
+    strKategorie = "Zeichencode"
+    If Not DecodeCodepoint(strInhalt, lngBasis, lngCodepoint) Then
+        strKategorie = "Fehler"
+        strErklaerung = "Ungültiger Zeichencode oder Wertebereich."
+    ElseIf lngCodepoint >= &HD800& And lngCodepoint <= &HDFFF& Then
+        strKategorie = "Fehler"
+        strErklaerung = "Surrogat-Codepunkt U+" & Hex$(lngCodepoint) & ": kein gültiger Unicode-Skalarwert."
+    Else
+        If lngBasis = 16 Then
+            strErklaerung = "Hexadezimaler Zeichencode " & strInhalt
+        Else
+            strErklaerung = "Oktaler Zeichencode " & strInhalt
+        End If
+        strErklaerung = strErklaerung & " (U+" & String$(4 - Len(Hex$(lngCodepoint)) + IIf(Len(Hex$(lngCodepoint)) > 4, Len(Hex$(lngCodepoint)) - 4, 0), "0") & Hex$(lngCodepoint) & ")."
+        Select Case lngCodepoint
+            Case 0
+                strErklaerung = strErklaerung & " Nullzeichen (NUL)."
+            Case 9
+                strErklaerung = strErklaerung & " Tabulator (TAB)."
+            Case 10
+                strErklaerung = strErklaerung & " Zeilenvorschub (LF)."
+            Case 13
+                strErklaerung = strErklaerung & " Wagenrücklauf (CR)."
+            Case 32
+                strErklaerung = strErklaerung & " Leerzeichen."
+            Case 1 To 31, 127 To 159
+                strErklaerung = strErklaerung & " Steuerzeichen."
+            Case Else
+                strErklaerung = strErklaerung & " Zeichen: " & CodepointToString(lngCodepoint)
+        End Select
+    End If
+    GetZeichencodeToken = True
+End Function
+' ----------------------------------------------------------------------
+' Ermittelt die für das Pattern maßgebliche Zeilenendekonvention.
+' ----------------------------------------------------------------------
+Private Function GetZeilenende(ByVal strAusdruck As String) As String
+    Dim lngTMP1 As Long, lngTMP2 As Long, strDirektive As String
+    GetZeilenende = "LF"
+    lngTMP1 = 1
+    Do While Mid$(strAusdruck, lngTMP1, 2) = "(*"
+        lngTMP2 = InStr(lngTMP1 + 2, strAusdruck, ")")
+        If lngTMP2 = 0 Then Exit Do
+        strDirektive = Mid$(strAusdruck, lngTMP1 + 2, lngTMP2 - lngTMP1 - 2)
+        Select Case strDirektive
+            Case "CR", "LF", "CRLF", "ANYCRLF", "ANY", "NUL"
+                GetZeilenende = strDirektive
+            Case "UTF", "UCP", "BSR_ANYCRLF", "BSR_UNICODE", "NO_AUTO_POSSESS", "NO_START_OPT", "NO_DOTSTAR_ANCHOR", "NO_JIT", "NOTEMPTY", "NOTEMPTY_ATSTART"
+            Case Else
+                Dim lngGleich As Long, strLimitName As String, strLimitWert As String
+                lngGleich = InStr(strDirektive, "=")
+                If lngGleich = 0 Then Exit Do
+                strLimitName = Left$(strDirektive, lngGleich - 1)
+                strLimitWert = Mid$(strDirektive, lngGleich + 1)
+                Select Case strLimitName
+                    Case "LIMIT_MATCH", "LIMIT_DEPTH", "LIMIT_RECURSION", "LIMIT_HEAP"
+                    Case Else: Exit Do
+                End Select
+                If Not NurZiffern(strLimitWert) Then Exit Do
+                If VergleicheGanzzahlen(strLimitWert, "4294967289") > 0 Then Exit Do
+        End Select
+        lngTMP1 = lngTMP2 + 1
+    Loop
+End Function
+' ----------------------------------------------------------------------
+' Ermittelt und prüft absolute oder relative Gruppennummern.
+' ----------------------------------------------------------------------
+Private Function GetZielnummer( _
+    ByVal strInhalt As String, _
+    ByVal blnRelativ As Boolean, _
+    ByVal lngNummernstand As Long, _
+    ByRef lngZielnummer As Long) As Boolean
+    Dim strZiffernfolge As String
+    Dim lngAbstand As Long
+    lngZielnummer = 0
+    If blnRelativ Then
+        strZiffernfolge = Mid$(strInhalt, 2)
+    Else
+        strZiffernfolge = strInhalt
+    End If
+    If Not NurZiffern(strZiffernfolge) Then Exit Function
+    'Überlauf bei extrem großen Zahlen verhindern
+    If VergleicheGanzzahlen(strZiffernfolge, "65535") > 0 Then Exit Function
+    lngAbstand = CLng(strZiffernfolge)
+    If blnRelativ Then
+        If lngAbstand = 0 Then Exit Function
+        If Left$(strInhalt, 1) = "-" Then
+            lngZielnummer = lngNummernstand - lngAbstand + 1
+        Else
+            lngZielnummer = lngNummernstand + lngAbstand
+        End If
+    Else
+        lngZielnummer = lngAbstand
+    End If
+    GetZielnummer = lngZielnummer > 0 And lngZielnummer <= 65535
+End Function
+' ----------------------------------------------------------------------
+' Prüft die vom Interpreter unterstützte Gruppennamenssyntax.
+' ----------------------------------------------------------------------
+Private Function GruppennameGueltig( _
+    ByVal strGruppenname As String) As Boolean
+    Dim lngTMP1 As Long
+    Dim strZeichen As String
+    Const Anfang As String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
+    Const Folge As String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789"
+    If Len(strGruppenname) = 0 Then Exit Function
+    If InStr(1, Anfang, Left$(strGruppenname, 1), vbBinaryCompare) = 0 Then Exit Function
+    For lngTMP1 = 2 To Len(strGruppenname)
+        strZeichen = Mid$(strGruppenname, lngTMP1, 1)
+        If InStr(1, Folge, strZeichen, vbBinaryCompare) = 0 Then Exit Function
+    Next lngTMP1
+    GruppennameGueltig = True
+End Function
+' ----------------------------------------------------------------------
+' Erkennt direkte numerische Escape-Folgen, die als Rückreferenz oder
+' Oktalfolge interpretiert werden können.
+' ----------------------------------------------------------------------
+Private Function IstDirekteNumerischeReferenz( _
+    ByVal strToken As String) As Boolean
+    If Len(strToken) < 2 Then Exit Function
+    If Left$(strToken, 1) <> "\" Then Exit Function
+    If Not Mid$(strToken, 2, 1) Like "[1-9]" Then
+        Exit Function
+    End If
+    IstDirekteNumerischeReferenz = NurZiffern(Mid$(strToken, 2))
+End Function
+' ----------------------------------------------------------------------
+' Prüft Leerraum im erweiterten Modus abhängig vom Klassenkontext.
+' ----------------------------------------------------------------------
+Private Function IstErweiterterLeerraum( _
+    ByVal strZeichen As String, _
+    ByVal blnInKlasse As Boolean, _
+    ByVal lngModifikatoren As Long) As Boolean
+    If Len(strZeichen) <> 1 Then Exit Function
+    If blnInKlasse Then
+        If ModifikatorAktiv(lngModifikatoren, rmXX) Then
+            Select Case strZeichen
+                Case " ", vbTab
+                    IstErweiterterLeerraum = True
+            End Select
+        End If
+    ElseIf ModifikatorAktiv(lngModifikatoren, rmX) Then
+        Select Case AscW(strZeichen)
+            Case 9 To 13, 32
+                IstErweiterterLeerraum = True
+        End Select
+    End If
+End Function
+' ----------------------------------------------------------------------
+' Erkennt fehlerhafte, aber strukturell erkennbare Gruppenbedingungen, um
+' Klammerfolgefehler zu vermeiden.
+' ----------------------------------------------------------------------
+Private Function IstFehlerhafteGruppenbedingung( _
+    ByVal strToken As String, ByVal strKategorie As String) As Boolean
+    IstFehlerhafteGruppenbedingung = (strKategorie = "Fehler" And Left$(strToken, 3) = "(?(" And Right$(strToken, 1) = ")")
+End Function
+' ----------------------------------------------------------------------
+' Entscheidet anhand von Token und Kategorie, ob eine Gruppe eröffnet wird.
+' ----------------------------------------------------------------------
+Private Function IstGruppenanfang( _
+    ByVal strToken As String, _
+    ByVal strKategorie As String) As Boolean
+    If IstFehlerhafteGruppenbedingung(strToken, strKategorie) Then
+        IstGruppenanfang = True
+        Exit Function
+    End If
+    Select Case strKategorie
+        Case "Literal", "Fehler", "Unbekannt"
+            Exit Function
+    End Select
+    If Left$(strToken, 1) <> "(" Then Exit Function
+    If Right$(strToken, 1) <> ")" Then
+        IstGruppenanfang = True
+    ElseIf Left$(strToken, 3) = "(?(" Then
+        IstGruppenanfang = True
+    End If
+End Function
+' ----------------------------------------------------------------------
+' Prüft, ob an der angegebenen Position ein Kommentar endet.
+' ----------------------------------------------------------------------
+Private Function IstKommentarende(ByVal strAusdruck As String, ByVal lngPos As Long, _
+                                  ByVal strZeilenende As String) As Boolean
+    Dim strZeichen As String
+    strZeichen = Mid$(strAusdruck, lngPos, 1)
+    If Len(strZeichen) = 0 Then Exit Function
+    Select Case strZeilenende
+        Case "CR": IstKommentarende = (strZeichen = vbCr)
+        Case "LF": IstKommentarende = (strZeichen = vbLf)
+        Case "CRLF": IstKommentarende = (Mid$(strAusdruck, lngPos, 2) = vbCrLf)
+        Case "ANYCRLF": IstKommentarende = (strZeichen = vbCr Or strZeichen = vbLf)
+        Case "NUL": IstKommentarende = (strZeichen = vbNullChar)
+        Case "ANY"
+            Select Case AscW(strZeichen)
+                Case 10 To 13, 133, &H2028, &H2029: IstKommentarende = True
+            End Select
+    End Select
+End Function
+' ----------------------------------------------------------------------
+' Unterscheidet verbähnliche Gruppenöffner von Kontrollverben.
+' ----------------------------------------------------------------------
+Private Function IstVerbSondergruppe( _
+    ByVal strInhalt As String) As Boolean
+    Dim lngTMP1 As Long
+    Dim strGruppenart As String
+    lngTMP1 = InStr(1, strInhalt, ":", vbBinaryCompare)
+    If lngTMP1 = 0 Then Exit Function
+    strGruppenart = Left$(strInhalt, lngTMP1 - 1)
+    Select Case strGruppenart
+        Case "atomic", "pla", "positive_lookahead", "nla", "negative_lookahead", "plb", "positive_lookbehind", "nlb", "negative_lookbehind", "napla", "non_atomic_positive_lookahead", "naplb", "non_atomic_positive_lookbehind", "sr", "script_run", "asr", "atomic_script_run"
+            IstVerbSondergruppe = True
+    End Select
+End Function
+' ----------------------------------------------------------------------
+' Prüft, ob ein statischer Lexikoneintrag im aktuellen Kontext verwendet
+' werden darf.
+' ----------------------------------------------------------------------
+Private Function KontextPasst(ByVal strLexikonKontext As String, _
+                              ByVal strAktuellerKontext As String) As Boolean
+    Select Case strAktuellerKontext
+        Case "Quotiert"
+            KontextPasst = strLexikonKontext = "Quotiert"
+        Case "Klassenanfang"
+            KontextPasst = strLexikonKontext = "Überall" Or strLexikonKontext = "Klasse" Or strLexikonKontext = "Klassenanfang"
+        Case Else
+            KontextPasst = strLexikonKontext = "Überall" Or strLexikonKontext = strAktuellerKontext
+    End Select
+End Function
+' ----------------------------------------------------------------------
+' Ergänzt eine Liste um einen noch nicht enthaltenen Wert.
+' ----------------------------------------------------------------------
+Private Sub ListeErgaenzen( _
+    ByRef strListe As String, _
+    ByVal strWert As String)
+    If InStr(1, ";" & strListe & ";", ";" & strWert & ";", vbBinaryCompare) = 0 Then
+        If Len(strListe) > 0 Then
+            strListe = strListe & ";"
+        End If
+        strListe = strListe & strWert
+    End If
+End Sub
+' ----------------------------------------------------------------------
+' Lädt die statische RegEx-Tokentabelle.
+' ----------------------------------------------------------------------
+Private Function LoadLexikon() As Variant
+    LoadLexikon = ThisWorkbook.Worksheets("RegEx_Lexikon").ListObjects("tblRegExLexikon").DataBodyRange.Value2
+End Function
+' ----------------------------------------------------------------------
+' Lädt die Unicode-Eigenschaftstabelle für die dynamische Erkennung.
+' ----------------------------------------------------------------------
+Private Function LoadUnicodeLexikon() As Variant
+    LoadUnicodeLexikon = ThisWorkbook.Worksheets("Unicode_Lexikon").ListObjects("tblUnicodeLexikon").DataBodyRange.Value2
+End Function
+' ----------------------------------------------------------------------
+' Erzeugt eine lesbare Erklärung der Modifikatorfolge.
+' ----------------------------------------------------------------------
+Private Function ModifierErklaerung( _
+    ByVal strOptionText As String, _
+    ByVal blnAktivieren As Boolean) As String
+    Dim strBeschreibung As String
+    Select Case strOptionText
+        Case "i"
+            strBeschreibung = "Groß-/Kleinschreibung ignorieren"
+        Case "m"
+            strBeschreibung = "Mehrzeilenmodus"
+        Case "s"
+            strBeschreibung = "Punkt erfasst auch Zeilenumbrüche"
+        Case "x"
+            strBeschreibung = "Erweiterter Modus: unmaskierte " & "Whitespace-Zeichen und Kommentare " & "außerhalb von Zeichenklassen ignorieren"
+        Case "xx"
+            strBeschreibung = "Erweiterter Modus: zusätzlich " & "unmaskierte Leerzeichen und Tabulatoren " & "innerhalb von Zeichenklassen ignorieren"
+        Case "U"
+            strBeschreibung = "Standardmäßige Gierigkeit " & "der Quantifizierer umkehren"
+        Case "J"
+            strBeschreibung = "Doppelte Gruppennamen zulassen"
+        Case "n"
+            strBeschreibung = "Automatische Erfassung " & "unbenannter Gruppen deaktivieren"
+        Case Else
+            strBeschreibung = "Unbekannte Option"
+    End Select
+    If blnAktivieren Then
+        ModifierErklaerung = "Option " & strOptionText & " aktivieren (" & strBeschreibung & ")."
+    Else
+        ModifierErklaerung = "Option " & strOptionText & " deaktivieren (" & strBeschreibung & ")."
+    End If
+End Function
+' ----------------------------------------------------------------------
+' Prüft, ob das angegebene Modifikatorbit gesetzt ist.
+' ----------------------------------------------------------------------
+Private Function ModifikatorAktiv(ByVal lngModifikatoren As Long, ByVal objModifikator As RegExModifikator) As Boolean
+    ModifikatorAktiv = (lngModifikatoren And objModifikator) <> 0
+End Function
+' ----------------------------------------------------------------------
+' Formatiert die aktive Bitmaske als lesbare Modifikatorfolge.
+' ----------------------------------------------------------------------
+Private Function ModifikatorenAlsText(ByVal lngModifikatoren As Long) As String
+    Dim strErgebnis As String
+    If ModifikatorAktiv(lngModifikatoren, rmI) Then
+        strErgebnis = strErgebnis & "i"
+    End If
+    If ModifikatorAktiv(lngModifikatoren, rmM) Then
+        strErgebnis = strErgebnis & "m"
+    End If
+    If ModifikatorAktiv(lngModifikatoren, rmS) Then
+        strErgebnis = strErgebnis & "s"
+    End If
+    If ModifikatorAktiv(lngModifikatoren, rmXX) Then
+        strErgebnis = strErgebnis & "xx"
+    ElseIf ModifikatorAktiv(lngModifikatoren, rmX) Then
+        strErgebnis = strErgebnis & "x"
+    End If
+    If ModifikatorAktiv(lngModifikatoren, rmU) Then
+        strErgebnis = strErgebnis & "U"
+    End If
+    If ModifikatorAktiv(lngModifikatoren, rmJ) Then
+        strErgebnis = strErgebnis & "J"
+    End If
+    If ModifikatorAktiv(lngModifikatoren, rmN) Then
+        strErgebnis = strErgebnis & "n"
+    End If
+    If ModifikatorAktiv(lngModifikatoren, rmR) Then
+        strErgebnis = strErgebnis & "r"
+    End If
+    ModifikatorenAlsText = strErgebnis
+End Function
+' ----------------------------------------------------------------------
+' Prüft auf eine nichtleere Folge dezimaler ASCII-Ziffern.
+' ----------------------------------------------------------------------
+Private Function NurZiffern(ByVal strText As String) As Boolean
+    If Len(strText) = 0 Then Exit Function
+    NurZiffern = Not (strText Like "*[!0-9]*")
+End Function
+' ----------------------------------------------------------------------
+' Erweitert die vier Tokenizerspalten auf 18 Spalten; verwaltet Gruppen,
+' Gegenpositionen, Nummerierung, Modifikatoren und nachgelagerte Prüfungen.
+' ----------------------------------------------------------------------
+Private Function ParsePattern( _
+    ByRef varTokenDaten As Variant) As Variant
+    Dim avarErgebnis() As Variant
+    Dim alngStapel() As Long
+    Dim alngStapelBranchBasis() As Long
+    Dim alngStapelBranchMaximum() As Long
+    Dim objGruppenNachName As Object
+    Dim objNamenNachNummer As Object
+    Dim objBekanntePaare As Object
+    Dim lngTMP1 As Long
+    Dim lngTMP2 As Long
+    Dim lngTMP3 As Long
+    Dim lngTiefe As Long
+    Dim lngGegenZeile As Long
+    Dim lngKlassenZeile As Long
+    Dim strToken As String
+    Dim strKategorie As String
+    Dim strGruppentyp As String
+    Dim strGruppenname As String
+    Dim lngGruppennummer As Long
+    Dim blnErfassend As Boolean
+    Dim alngNummernstand() As Long
+    Dim strZeilenende As String
+    Dim lngModifikatoren As Long
+    Dim alngStapelModifikatoren() As Long
+    strZeilenende = GetZeilenende(CStr(varTokenDaten(1, 2)))
+    lngTMP3 = UBound(varTokenDaten, 1)
+    ReDim avarErgebnis(1 To lngTMP3, 1 To PARSER_SPALTEN)
+    ReDim alngNummernstand(1 To lngTMP3)
+    ReDim alngStapel(1 To lngTMP3)
+    ReDim alngStapelModifikatoren(1 To lngTMP3)
+    ReDim alngStapelBranchBasis(1 To lngTMP3)
+    ReDim alngStapelBranchMaximum(1 To lngTMP3)
+    'Gruppenverwaltung initialisieren
+    Set objGruppenNachName = CreateObject("Scripting.Dictionary")
+    Set objNamenNachNummer = CreateObject("Scripting.Dictionary")
+    Set objBekanntePaare = CreateObject("Scripting.Dictionary")
+    objGruppenNachName.CompareMode = vbBinaryCompare
+    objNamenNachNummer.CompareMode = vbBinaryCompare
+    objBekanntePaare.CompareMode = vbBinaryCompare
+    'Vorhandene Token-Daten übernehmen
+    For lngTMP1 = 1 To lngTMP3
+        For lngTMP2 = 1 To TOKEN_SPALTEN
+            avarErgebnis(lngTMP1, lngTMP2) = varTokenDaten(lngTMP1, lngTMP2)
+        Next lngTMP2
+    Next lngTMP1
+    'Zusätzliche Überschriften
+    avarErgebnis(2, 5) = "Tiefe"
+    avarErgebnis(2, 6) = "Gegenposition"
+    avarErgebnis(2, 7) = "Diagnose"
+    avarErgebnis(2, 8) = "Gruppentyp"
+    avarErgebnis(2, 9) = "Gruppennummer"
+    avarErgebnis(2, 10) = "Gruppenname"
+    avarErgebnis(2, 17) = "Aktive Modifikatoren"
+    avarErgebnis(2, 18) = "Effektive Interpretation"
+    'Token analysieren
+    For lngTMP1 = 3 To lngTMP3
+        strToken = CStr(avarErgebnis(lngTMP1, 2))
+        strKategorie = CStr(avarErgebnis(lngTMP1, 3))
+        alngNummernstand(lngTMP1) = lngGruppennummer
+        avarErgebnis(lngTMP1, 17) = ModifikatorenAlsText(lngModifikatoren)
+        avarErgebnis(lngTMP1, 5) = lngTiefe
+        avarErgebnis(lngTMP1, 18) = EffektiveInterpretation(strToken, strKategorie, lngModifikatoren, strZeilenende, lngKlassenZeile > 0)
+        'Vorhandene Fehler übernehmen
+        If strKategorie = "Fehler" Then
+            DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), CStr(avarErgebnis(lngTMP1, 4))
+        End If
+        If (strKategorie <> "Literal" And strKategorie <> "Fehler" And strKategorie <> "Unbekannt" And strKategorie <> "Ignoriert" And strKategorie <> "Kommentar") Or IstFehlerhafteGruppenbedingung(strToken, strKategorie) Then
+            If lngKlassenZeile > 0 Then
+                'Ende einer Zeichenklasse
+                If strToken = "]" Then
+                    avarErgebnis(lngTMP1, 6) = avarErgebnis(lngKlassenZeile, 1)
+                    avarErgebnis(lngKlassenZeile, 6) = avarErgebnis(lngTMP1, 1)
+                    lngKlassenZeile = 0
+                End If
+            ElseIf strToken = "[" Then
+                'Beginn einer Zeichenklasse
+                lngKlassenZeile = lngTMP1
+            ElseIf IstGruppenanfang(strToken, strKategorie) Then
+                'Gruppe öffnen
+                lngTiefe = lngTiefe + 1
+                alngStapel(lngTiefe) = lngTMP1
+                avarErgebnis(lngTMP1, 5) = lngTiefe
+                'Aktuelle Modifikatorzustände sichern
+                alngStapelModifikatoren(lngTiefe) = lngModifikatoren
+                'Gruppentyp ermitteln
+                strGruppentyp = GetGruppentyp(strToken, ModifikatorAktiv(lngModifikatoren, rmN), strGruppenname, blnErfassend)
+                If strKategorie = "Bedingte Gruppe" Then strGruppentyp = "Bedingte Gruppe"
+                If strKategorie = "Unterprogrammdefinition" Then strGruppentyp = "Unterprogrammdefinition"
+                avarErgebnis(lngTMP1, 8) = strGruppentyp
+                'Erfassungsgruppe nummerieren
+                If blnErfassend Then
+                    lngGruppennummer = lngGruppennummer + 1
+                    avarErgebnis(lngTMP1, 9) = lngGruppennummer
+                End If
+                'Gruppenname registrieren und prüfen
+                If Len(strGruppenname) > 0 Then
+                    avarErgebnis(lngTMP1, 10) = strGruppenname
+                    PruefeGruppenname strGruppenname, lngGruppennummer, ModifikatorAktiv(lngModifikatoren, rmJ), objGruppenNachName, objNamenNachNummer, objBekanntePaare, avarErgebnis(lngTMP1, 7)
+                End If
+                'Branch-Reset initialisieren
+                alngStapelBranchBasis(lngTiefe) = lngGruppennummer
+                alngStapelBranchMaximum(lngTiefe) = lngGruppennummer
+                'Lokale Modifikatoren anwenden
+                If strGruppentyp = "Modifikatorgruppe" Then
+                    AktualisiereModifikatoren strToken, lngModifikatoren
+                End If
+            ElseIf strToken = ")" Then
+                'Gruppe schließen
+                If lngTiefe > 0 Then
+                    lngGegenZeile = alngStapel(lngTiefe)
+                    avarErgebnis(lngTMP1, 6) = avarErgebnis(lngGegenZeile, 1)
+                    avarErgebnis(lngGegenZeile, 6) = avarErgebnis(lngTMP1, 1)
+                    'Gruppeninformationen übernehmen
+                    For lngTMP2 = 8 To 10
+                        avarErgebnis(lngTMP1, lngTMP2) = avarErgebnis(lngGegenZeile, lngTMP2)
+                    Next lngTMP2
+                    'Branch-Reset abschließen
+                    If avarErgebnis(lngGegenZeile, 8) = "Branch-Reset-Gruppe" Then
+                        If lngGruppennummer < alngStapelBranchMaximum(lngTiefe) Then
+                            lngGruppennummer = alngStapelBranchMaximum(lngTiefe)
+                        End If
+                    End If
+                    'Modifikatorzustände wiederherstellen
+                    lngModifikatoren = alngStapelModifikatoren(lngTiefe)
+                    alngStapel(lngTiefe) = 0
+                    lngTiefe = lngTiefe - 1
+                Else
+                    DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), "Schließende Gruppenklammer " & "ohne Gegenstück."
+                End If
+            ElseIf strToken = "|" Then
+                'Alternative innerhalb einer Branch-Reset-Gruppe
+                If lngTiefe > 0 Then
+                    lngGegenZeile = alngStapel(lngTiefe)
+                    If avarErgebnis(lngGegenZeile, 8) = "Branch-Reset-Gruppe" Then
+                        'Bisheriges Maximum sichern
+                        If lngGruppennummer > alngStapelBranchMaximum(lngTiefe) Then
+                            alngStapelBranchMaximum(lngTiefe) = lngGruppennummer
+                        End If
+                        'Nummerierung zurücksetzen
+                        lngGruppennummer = alngStapelBranchBasis(lngTiefe)
+                    End If
+                End If
+            Else
+                'Eigenständige Modifikatoren berücksichtigen
+                AktualisiereModifikatoren strToken, lngModifikatoren
+            End If
+        End If
+    Next lngTMP1
+    'Nicht geschlossene Gruppen
+    For lngTMP1 = 1 To lngTiefe
+        lngGegenZeile = alngStapel(lngTMP1)
+        DiagnoseErgaenzen avarErgebnis(lngGegenZeile, 7), "Öffnende Gruppenklammer ohne Gegenstück."
+    Next lngTMP1
+    'Nicht geschlossene Zeichenklasse
+    If lngKlassenZeile > 0 Then
+        DiagnoseErgaenzen avarErgebnis(lngKlassenZeile, 7), "Zeichenklasse wurde nicht geschlossen."
+    End If
+    AnalysiereReferenzen avarErgebnis, alngNummernstand
+    PruefeQuantifizierer avarErgebnis
+    PruefeStartoptionen avarErgebnis
+    PruefeBedingungen avarErgebnis, alngNummernstand
+    'Leere Arrayelemente durch Leertext ersetzen
+    For lngTMP1 = 1 To lngTMP3
+        For lngTMP2 = TOKEN_SPALTEN + 1 To PARSER_SPALTEN
+            If IsEmpty(avarErgebnis(lngTMP1, lngTMP2)) Then
+                avarErgebnis(lngTMP1, lngTMP2) = vbNullString
+            End If
+        Next lngTMP2
+    Next lngTMP1
+    ParsePattern = avarErgebnis
+End Function
+' ----------------------------------------------------------------------
+' Öffentliche Tabellenblattfunktion: lädt beide Lexika einmal, analysiert
+' jede Zelle und stapelt die Ergebnisblöcke; optional mit Leerzeilen und
+' Parser.
+' ----------------------------------------------------------------------
+Public Function PatternAnalyse( _
+    ByVal rngZellen As Range, _
+    Optional ByVal blnLeerzeile As Boolean = False, _
+    Optional ByVal blnMitParser As Boolean = False) As Variant
+    Dim varLexikon As Variant
+    Dim objLexikonIndex As Object
+    Dim varUnicodeLexikon As Variant
+    Dim colBloecke As Collection
+    Dim varBlock As Variant
+    Dim avarErgebnis() As Variant
+    Dim rngZelle As Range
+    Dim lngGesamt As Long
+    Dim lngSpalten As Long
+    Dim lngZeile As Long
+    Dim lngTMP1 As Long
+    Dim lngTMP2 As Long
+    Dim lngTMP3 As Long
+    Application.Volatile
+    'Lexika nur einmal laden
+    varLexikon = LoadLexikon()
+    Set objLexikonIndex = ErstelleLexikonIndex(varLexikon)
+    varUnicodeLexikon = LoadUnicodeLexikon()
+    Set colBloecke = New Collection
+    'Jede Zelle des Bereichs analysieren
+    For Each rngZelle In rngZellen.Cells
+        varBlock = PatternAnalyseEinzel(rngZelle, varLexikon, objLexikonIndex, varUnicodeLexikon, blnMitParser)
+        colBloecke.Add varBlock
+        lngGesamt = lngGesamt + UBound(varBlock, 1)
+        If UBound(varBlock, 2) > lngSpalten Then
+            lngSpalten = UBound(varBlock, 2)
+        End If
+    Next rngZelle
+    'Optionale Leerzeilen berücksichtigen
+    If blnLeerzeile And colBloecke.Count > 1 Then
+        lngGesamt = lngGesamt + colBloecke.Count - 1
+    End If
+    ReDim avarErgebnis(1 To lngGesamt, 1 To lngSpalten)
+    'Mit leerem Text vorbelegen
+    For lngTMP1 = 1 To lngGesamt
+        For lngTMP2 = 1 To lngSpalten
+            avarErgebnis(lngTMP1, lngTMP2) = vbNullString
+        Next lngTMP2
+    Next lngTMP1
+    'Blöcke untereinander einsortieren
+    lngZeile = 0
+    For lngTMP3 = 1 To colBloecke.Count
+        varBlock = colBloecke(lngTMP3)
+        For lngTMP1 = 1 To UBound(varBlock, 1)
+            lngZeile = lngZeile + 1
+            For lngTMP2 = 1 To UBound(varBlock, 2)
+                avarErgebnis(lngZeile, lngTMP2) = varBlock(lngTMP1, lngTMP2)
+            Next lngTMP2
+        Next lngTMP1
+        'Leerzeile nur zwischen den Blöcken
+        If blnLeerzeile And lngTMP3 < colBloecke.Count Then
+            lngZeile = lngZeile + 1
+        End If
+    Next lngTMP3
+    PatternAnalyse = avarErgebnis
+End Function
+' ----------------------------------------------------------------------
+' Ermittelt das Pattern einer Zelle und erzeugt einen Tokenblock oder
+' Parserblock; ungültige Eingaben ergeben einen Fehlerblock.
+' ----------------------------------------------------------------------
+Private Function PatternAnalyseEinzel( _
+    ByVal rngZelle As Range, _
+    ByRef varLexikon As Variant, _
+    ByVal objLexikonIndex As Object, _
+    ByRef varUnicodeLexikon As Variant, _
+    ByVal blnMitParser As Boolean) As Variant
+    Dim varAusdruck As Variant
+    Dim varTokenDaten As Variant
+    Dim avarFehlerblock() As Variant
+    Dim lngSpalten As Long
+    Dim lngTMP1 As Long
+    varAusdruck = pattern(rngZelle)
+    If IsError(varAusdruck) Or IsArray(varAusdruck) Then
+        If blnMitParser Then
+            lngSpalten = PARSER_SPALTEN
+        Else
+            lngSpalten = TOKEN_SPALTEN
+        End If
+        ReDim avarFehlerblock(1 To 1, 1 To lngSpalten)
+        For lngTMP1 = 1 To lngSpalten
+            avarFehlerblock(1, lngTMP1) = vbNullString
+        Next lngTMP1
+        avarFehlerblock(1, 1) = "Pattern (" & rngZelle.Address(False, False) & ")"
+        avarFehlerblock(1, 2) = CVErr(xlErrValue)
+        If blnMitParser Then
+            avarFehlerblock(1, 7) = "Das Pattern konnte nicht ermittelt werden."
+        End If
+        PatternAnalyseEinzel = avarFehlerblock
+        Exit Function
+    End If
+    'Stufe 1: Tokenisierung
+    varTokenDaten = TokenizePattern(CStr(varAusdruck), varLexikon, objLexikonIndex, varUnicodeLexikon)
+    'Stufe 2: Optionale Syntaxanalyse
+    If blnMitParser Then
+        varTokenDaten = ParsePattern(varTokenDaten)
+    End If
+    'Zelladresse in der Ausgabe ergänzen
+    varTokenDaten(1, 1) = "Pattern (" & rngZelle.Address(False, False) & ")"
+    PatternAnalyseEinzel = varTokenDaten
+End Function
+' ----------------------------------------------------------------------
+' Prüft Gruppenbedingungen, Zielgruppen und die zulässige Anzahl direkter
+' Alternativen.
+' ----------------------------------------------------------------------
+Private Sub PruefeBedingungen(ByRef avarErgebnis() As Variant, _
+                             ByRef alngNummernstand() As Long)
+    Dim objNamen As Object, objNummern As Object
+    Dim alngStapel() As Long, alngAlternativen() As Long
+    Dim lngTMP1 As Long, lngTMP2 As Long, lngTiefe As Long, lngZeile As Long
+    Dim strToken As String, strKategorie As String, strInhalt As String
+    Dim strZiel As String, strArt As String, lngZielnummer As Long
+    Dim blnRelativ As Boolean, blnNumerisch As Boolean, blnGueltig As Boolean
+    Dim blnInKlasse As Boolean
+    lngTMP2 = UBound(avarErgebnis, 1)
+    ReDim alngStapel(1 To lngTMP2)
+    ReDim alngAlternativen(1 To lngTMP2)
+    Set objNamen = CreateObject("Scripting.Dictionary")
+    Set objNummern = CreateObject("Scripting.Dictionary")
+    objNamen.CompareMode = vbBinaryCompare
+    objNummern.CompareMode = vbBinaryCompare
+    For lngTMP1 = 3 To lngTMP2
+        If Len(CStr(avarErgebnis(lngTMP1, 9))) > 0 And Left$(CStr(avarErgebnis(lngTMP1, 2)), 1) = "(" Then
+            objNummern(CStr(avarErgebnis(lngTMP1, 9))) = True
+            If Len(CStr(avarErgebnis(lngTMP1, 10))) > 0 Then
+                objNamen(CStr(avarErgebnis(lngTMP1, 10))) = True
+            End If
+        End If
+    Next lngTMP1
+    For lngTMP1 = 3 To lngTMP2
+        strToken = CStr(avarErgebnis(lngTMP1, 2))
+        strKategorie = CStr(avarErgebnis(lngTMP1, 3))
+        Select Case strKategorie
+            Case "Fehler"
+                'Ungültige, aber abgeschlossene Bedingung strukturell erfassen.
+                If Not blnInKlasse And IstFehlerhafteGruppenbedingung(strToken, strKategorie) Then
+                    lngTiefe = lngTiefe + 1
+                    alngStapel(lngTiefe) = lngTMP1
+                    alngAlternativen(lngTiefe) = 0
+                End If
+            Case "Literal", "Unbekannt", "Kommentar", "Ignoriert"
+                'Keine Strukturwirkung.
+            Case Else
+                If blnInKlasse Then
+                    If strToken = "]" Then blnInKlasse = False
+                ElseIf strToken = "[" Then
+                    blnInKlasse = True
+                ElseIf IstGruppenanfang(strToken, strKategorie) Then
+                    lngTiefe = lngTiefe + 1
+                    alngStapel(lngTiefe) = lngTMP1
+                    alngAlternativen(lngTiefe) = 0
+                    If strKategorie = "Bedingte Gruppe" Or strKategorie = "Unterprogrammdefinition" Then
+                        If strToken = "(?" Then
+                            avarErgebnis(lngTMP1, 18) = "Assertionsbedingung."
+                        ElseIf Len(strToken) >= 4 Then
+                            strInhalt = Mid$(strToken, 4, Len(strToken) - 4)
+                            strZiel = strInhalt
+                            strArt = "Gruppenbedingung"
+                            blnRelativ = False
+                            blnNumerisch = False
+                            blnGueltig = True
+                            If strInhalt = "DEFINE" Then
+                                strArt = "Unterprogrammdefinition"
+                                strZiel = vbNullString
+                            ElseIf Left$(strInhalt, 1) = "<" Or Left$(strInhalt, 1) = "'" Then
+                                strZiel = Mid$(strInhalt, 2, Len(strInhalt) - 2)
+                                blnGueltig = objNamen.Exists(strZiel)
+                            ElseIf objNamen.Exists(strInhalt) Then
+                                'Ein vorhandener Name hat Vorrang vor R bzw. Rn.
+                            ElseIf strInhalt = "R" Or strInhalt = "R0" Then
+                                strArt = "Rekursionsbedingung"
+                                strZiel = vbNullString
+                            ElseIf Left$(strInhalt, 2) = "R&" Then
+                                strArt = "Rekursionsbedingung"
+                                strZiel = Mid$(strInhalt, 3)
+                                blnGueltig = objNamen.Exists(strZiel)
+                            ElseIf Left$(strInhalt, 1) = "R" And NurZiffern(Mid$(strInhalt, 2)) Then
+                                strArt = "Rekursionsbedingung"
+                                strZiel = Mid$(strInhalt, 2)
+                                blnNumerisch = True
+                            ElseIf NurZiffern(strInhalt) Then
+                                blnNumerisch = True
+                            ElseIf Left$(strInhalt, 1) = "+" Or Left$(strInhalt, 1) = "-" Then
+                                blnNumerisch = True
+                                blnRelativ = True
+                            Else
+                                blnGueltig = False
+                            End If
+                            If blnNumerisch Then
+                                blnGueltig = GetZielnummer(strZiel, blnRelativ, alngNummernstand(lngTMP1), lngZielnummer)
+                                If blnGueltig Then
+                                    strZiel = CStr(lngZielnummer)
+                                    blnGueltig = objNummern.Exists(strZiel)
+                                End If
+                            End If
+                            avarErgebnis(lngTMP1, 18) = strArt
+                            If Len(strZiel) > 0 Then avarErgebnis(lngTMP1, 18) = strArt & ": " & strZiel & "."
+                            If Not blnGueltig Then
+                                DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), "Zielgruppe der Bedingung existiert nicht oder ist unzulässig: " & strInhalt & "."
+                            End If
+                        End If
+                    End If
+                ElseIf strToken = "|" Then
+                    If lngTiefe > 0 Then
+                        lngZeile = alngStapel(lngTiefe)
+                        alngAlternativen(lngTiefe) = alngAlternativen(lngTiefe) + 1
+                        If avarErgebnis(lngZeile, 3) = "Unterprogrammdefinition" Then
+                            DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), "DEFINE erlaubt keine direkte Alternative."
+                        ElseIf avarErgebnis(lngZeile, 3) = "Bedingte Gruppe" Then
+                            If alngAlternativen(lngTiefe) > 1 Then
+                                DiagnoseErgaenzen avarErgebnis(lngTMP1, 7), "Bedingte Gruppe erlaubt höchstens zwei Zweige."
+                            End If
+                        End If
+                    End If
+                ElseIf strToken = ")" Then
+                    If lngTiefe > 0 Then lngTiefe = lngTiefe - 1
+                End If
+        End Select
+    Next lngTMP1
+End Sub
+' ----------------------------------------------------------------------
+' Registriert Namen und Nummern und prüft Konflikte unter Berücksichtigung
+' von J und Branch-Reset.
+' ----------------------------------------------------------------------
+Private Sub PruefeGruppenname( _
+    ByVal strGruppenname As String, _
+    ByVal lngGruppennummer As Long, _
+    ByVal blnDuplicateNames As Boolean, _
+    ByRef objGruppenNachName As Object, _
+    ByRef objNamenNachNummer As Object, _
+    ByRef objBekanntePaare As Object, _
+    ByRef varDiagnose As Variant)
+    Dim strNummer As String
+    Dim strPaar As String
+    Dim strVorhandenerName As String
+    Dim lngVorhandeneNummer As Long
+    If Len(strGruppenname) = 0 Then Exit Sub
+    strNummer = CStr(lngGruppennummer)
+    strPaar = strGruppenname & "|" & strNummer
+    '1. Unterschiedliche Namen für dieselbe Nummer
+    If objNamenNachNummer.Exists(strNummer) Then
+        strVorhandenerName = objNamenNachNummer(strNummer)
+        If StrComp(strVorhandenerName, strGruppenname, vbBinaryCompare) <> 0 Then
+            DiagnoseErgaenzen varDiagnose, "Gruppennummer " & strNummer & " ist bereits dem Namen '" & strVorhandenerName & "' zugeordnet. " & "Ein weiterer Name '" & strGruppenname & "' ist nicht zulässig."
+        End If
+    Else
+        objNamenNachNummer.Add strNummer, strGruppenname
+    End If
+    '2. Gleicher Name für unterschiedliche Nummern
+    If objGruppenNachName.Exists(strGruppenname) Then
+        lngVorhandeneNummer = objGruppenNachName(strGruppenname)
+        If Not objBekanntePaare.Exists(strPaar) Then
+            If lngVorhandeneNummer <> lngGruppennummer Then
+                If Not blnDuplicateNames Then
+                    DiagnoseErgaenzen varDiagnose, "Der Gruppenname '" & strGruppenname & "' wurde bereits für Gruppe " & lngVorhandeneNummer & " verwendet. " & "Doppelte Gruppennamen erfordern " & "den Modifikator J."
+                End If
+            End If
+        End If
+    Else
+        objGruppenNachName.Add strGruppenname, lngGruppennummer
+    End If
+    '3. Kombination aus Name und Nummer registrieren
+    If Not objBekanntePaare.Exists(strPaar) Then
+        objBekanntePaare.Add strPaar, True
+    End If
+End Sub
+' ----------------------------------------------------------------------
+' Prüft die strukturelle Zulässigkeit von Quantifizierern und ergänzt
+' Diagnosen.
+' ----------------------------------------------------------------------
+Private Sub PruefeQuantifizierer(ByRef varErgebnis As Variant)
+    Dim lngTMP1 As Long
+    Dim strToken As String, strKategorie As String
+    Dim blnBezugszeichen As Boolean, blnBereitsQuantifiziert As Boolean
+    Dim blnInKlasse As Boolean
+    For lngTMP1 = 3 To UBound(varErgebnis, 1)
+        strToken = CStr(varErgebnis(lngTMP1, 2))
+        strKategorie = CStr(varErgebnis(lngTMP1, 3))
+        If blnInKlasse Then
+            If strToken = "]" And strKategorie = "Struktur" Then
+                blnInKlasse = False
+                blnBezugszeichen = True
+                blnBereitsQuantifiziert = False
+            End If
+        Else
+            Select Case strKategorie
+                Case "Ignoriert", "Kommentar", "Quotierung"
+                    'Diese Token ändern das Bezugszeichen nicht.
+                Case "Quantifizierer"
+                    If blnBereitsQuantifiziert Then
+                        DiagnoseErgaenzen varErgebnis(lngTMP1, 7), "Aufeinanderfolgende Quantifizierer sind nicht zulässig."
+                    ElseIf Not blnBezugszeichen Then
+                        DiagnoseErgaenzen varErgebnis(lngTMP1, 7), "Quantifizierer ohne zulässiges Bezugszeichen."
+                    End If
+                    blnBezugszeichen = False
+                    blnBereitsQuantifiziert = True
+                Case Else
+                    blnBereitsQuantifiziert = False
+                    Select Case strKategorie
+                        Case "Literal", "Zeichenklasse", "Unicode-Eigenschaft", "Zeichencode", "Steuerzeichen", "Rückreferenz", "Mehrdeutig", "Unterprogrammaufruf", "Rekursion"
+                            blnBezugszeichen = (strToken <> "\K" And strToken <> "\b" And strToken <> "\B")
+                        Case "Unbekannt", "Fehler"
+                            'Keine zusätzliche Diagnose auf unsicherer Grundlage.
+                            blnBezugszeichen = True
+                        Case Else
+                            blnBezugszeichen = False
+                            If strToken = "[" And strKategorie = "Struktur" Then
+                                blnInKlasse = True
+                            ElseIf strToken = ")" And strKategorie = "Struktur" Then
+                                blnBezugszeichen = (Len(CStr(varErgebnis(lngTMP1, 6))) > 0)
+                            ElseIf strToken = "(*ACCEPT)" Then
+                                blnBezugszeichen = True
+                            End If
+                    End Select
+            End Select
+        End If
+    Next lngTMP1
+End Sub
+' ----------------------------------------------------------------------
+' Prüft Position und Zusammenspiel der Startoptionen.
+' ----------------------------------------------------------------------
+Private Sub PruefeStartoptionen(ByRef varErgebnis As Variant)
+    Dim lngTMP1 As Long, lngVorher As Long, lngTMP2 As Long
+    Dim strToken As String, strKategorie As String, strName As String
+    Dim strSchluessel As String, strWert As String
+    Dim blnAnfang As Boolean
+    Dim objLetzte As Object
+    Set objLetzte = CreateObject("Scripting.Dictionary")
+    blnAnfang = True
+    For lngTMP1 = 3 To UBound(varErgebnis, 1)
+        strToken = CStr(varErgebnis(lngTMP1, 2))
+        strKategorie = CStr(varErgebnis(lngTMP1, 3))
+        If strKategorie = "Startoption" Or strKategorie = "Ressourcenbegrenzung" Then
+            If Not blnAnfang Then
+                DiagnoseErgaenzen varErgebnis(lngTMP1, 7), "Startoption nur am unmittelbaren Patternanfang zulässig."
+            Else
+                strName = Mid$(strToken, 3, Len(strToken) - 3)
+                lngTMP2 = InStr(strName, "=")
+                strWert = vbNullString
+                If lngTMP2 > 0 Then
+                    strWert = Mid$(strName, lngTMP2 + 1)
+                    strName = Left$(strName, lngTMP2 - 1)
+                End If
+                strSchluessel = strName
+                Select Case strName
+                    Case "CR", "LF", "CRLF", "ANYCRLF", "ANY", "NUL"
+                        strSchluessel = "Zeilenende"
+                    Case "BSR_ANYCRLF", "BSR_UNICODE"
+                        strSchluessel = "BSR"
+                    Case "LIMIT_RECURSION"
+                        strSchluessel = "LIMIT_DEPTH"
+                End Select
+                If objLetzte.Exists(strSchluessel) Then
+                    lngVorher = CLng(objLetzte(strSchluessel))
+                    If CStr(varErgebnis(lngVorher, 2)) = strToken Then
+                        varErgebnis(lngVorher, 18) = "Wiederholt durch " & strToken & "."
+                    Else
+                        varErgebnis(lngVorher, 18) = "Überschrieben durch " & strToken & "."
+                    End If
+                End If
+                objLetzte(strSchluessel) = lngTMP1
+                If strKategorie = "Ressourcenbegrenzung" Then
+                    varErgebnis(lngTMP1, 18) = "Pattern-Grenzwert: " & strWert & "; externe niedrigere Limits bleiben wirksam."
+                Else
+                    varErgebnis(lngTMP1, 18) = "Aktive Startoption: " & strName & "."
+                End If
+            End If
+        Else
+            'Auch Kommentare, Leerraum und Quotierung beenden den Startblock.
+            blnAnfang = False
+        End If
+    Next lngTMP1
+End Sub
+' ----------------------------------------------------------------------
+' Ordnet einer Gruppenkennung die zugehörige Ergebniszeile zu.
+' ----------------------------------------------------------------------
+Private Sub RegistriereGruppenzeile( _
+    ByRef objLexikon As Object, _
+    ByVal strSchluessel As String, _
+    ByVal lngGruppenzeile As Long)
+    Dim colZeilen As Collection
+    If objLexikon.Exists(strSchluessel) Then
+        Set colZeilen = objLexikon(strSchluessel)
+    Else
+        Set colZeilen = New Collection
+        objLexikon.Add strSchluessel, colZeilen
+    End If
+    colZeilen.Add lngGruppenzeile
+End Sub
+' ----------------------------------------------------------------------
+' Zerlegt den Ausdruck von links nach rechts; dynamische Erkennung vor
+' indizierter statischer Suche. Positionen und Längen beziehen sich auf VBA-
+' UTF-16-Einheiten.
+' ----------------------------------------------------------------------
+Private Function TokenizePattern( _
+    ByVal strAusdruck As String, _
+    ByRef varLexikon As Variant, _
+    ByVal objLexikonIndex As Object, _
+    ByRef varUnicodeLexikon As Variant) As Variant
+    Dim avarErgebnis() As Variant
+    Dim avarAusgabe() As Variant
+    Dim lngPos As Long
+    Dim lngTMP1 As Long
+    Dim lngTMP2 As Long
+    Dim lngTMP3 As Long
+    Dim varKandidat As Variant
+    Dim colKandidaten As Collection
+    Dim strSchluessel As String
+    Dim lngTreffer As Long
+    Dim lngPrioritaet As Long
+    Dim strToken As String
+    Dim strKategorie As String
+    Dim strErklaerung As String
+    Dim strKontext As String
+    Dim blnInKlasse As Boolean
+    Dim blnKlassenanfang As Boolean
+    Dim blnNegierungMoeglich As Boolean
+    Dim blnQuotiert As Boolean
+    Dim blnKontextOK As Boolean
+    Dim blnDynamisch As Boolean
+    Dim lngModifikatoren As Long
+    Dim alngStapelModifikatoren() As Long
+    Dim lngGruppenTiefe As Long
+    Dim strZeilenende As String
+    ReDim avarErgebnis(1 To Len(strAusdruck) + 2, 1 To 4)
+    lngTMP3 = 2
+    avarErgebnis(1, 1) = "Pattern"
+    avarErgebnis(1, 2) = strAusdruck
+    avarErgebnis(1, 3) = vbNullString
+    avarErgebnis(1, 4) = vbNullString
+    avarErgebnis(2, 1) = "Position"
+    avarErgebnis(2, 2) = "Token"
+    avarErgebnis(2, 3) = "Kategorie"
+    avarErgebnis(2, 4) = "Erklärung"
+    strZeilenende = GetZeilenende(strAusdruck)
+    lngPos = 1
+    ReDim alngStapelModifikatoren(1 To Len(strAusdruck) + 1)
+    Do While lngPos <= Len(strAusdruck)
+        lngTreffer = 0
+        lngPrioritaet = -1
+        strToken = vbNullString
+        strKategorie = vbNullString
+        strErklaerung = vbNullString
+        blnDynamisch = False
+        'Aktuellen Kontext bestimmen
+        If blnQuotiert Then
+            strKontext = "Quotiert"
+        ElseIf blnKlassenanfang Then
+            strKontext = "Klassenanfang"
+        ElseIf blnInKlasse Then
+            strKontext = "Klasse"
+        Else
+            strKontext = "Außerhalb"
+        End If
+        'Sonderfälle am Anfang einer Zeichenklasse
+        If blnInKlasse And Not blnQuotiert Then
+            Select Case Mid$(strAusdruck, lngPos, 1)
+                Case "^"
+                    If blnNegierungMoeglich Then
+                        strToken = "^"
+                        strKategorie = "Negierung"
+                        strErklaerung = "Negiert die Zeichenklasse."
+                        blnDynamisch = True
+                    End If
+                Case "]"
+                    If blnKlassenanfang Then
+                        strToken = "]"
+                        strKategorie = "Literal"
+                        strErklaerung = "Das tatsächliche Zeichen ]."
+                        blnDynamisch = True
+                    End If
+            End Select
+        End If
+        'Dynamischen Token suchen
+        If Not blnDynamisch Then
+            blnDynamisch = GetDynamicToken(strAusdruck, lngPos, blnInKlasse, blnQuotiert, lngModifikatoren, strZeilenende, varUnicodeLexikon, strToken, strKategorie, strErklaerung)
+        End If
+        If Not blnDynamisch Then
+            'Passenden Eintrag im Lexikon suchen
+            strSchluessel = Mid$(strAusdruck, lngPos, 1)
+            If objLexikonIndex.Exists(strSchluessel) Then
+                Set colKandidaten = objLexikonIndex(strSchluessel)
+                For Each varKandidat In colKandidaten
+                    lngTMP1 = CLng(varKandidat)
+                    strToken = CStr(varLexikon(lngTMP1, 1))
+                    blnKontextOK = KontextPasst(CStr(varLexikon(lngTMP1, 3)), strKontext)
+                    If blnKontextOK And Len(strToken) > 0 Then
+                        If StrComp(Mid$(strAusdruck, lngPos, Len(strToken)), strToken, vbBinaryCompare) = 0 Then
+                            If CLng(varLexikon(lngTMP1, 4)) > lngPrioritaet Then
+                                lngTreffer = lngTMP1
+                                lngPrioritaet = CLng(varLexikon(lngTMP1, 4))
+                            End If
+                        End If
+                    End If
+                Next varKandidat
+            End If
+            If lngTreffer > 0 Then
+                strToken = CStr(varLexikon(lngTreffer, 1))
+                strKategorie = CStr(varLexikon(lngTreffer, 2))
+                strErklaerung = CStr(varLexikon(lngTreffer, 5))
+            Else
+                strToken = Mid$(strAusdruck, lngPos, 1)
+                If strToken = "\" And Not blnQuotiert Then
+                    strToken = Mid$(strAusdruck, lngPos, 2)
+                    If Len(strToken) = 1 Then
+                        strKategorie = "Fehler"
+                        strErklaerung = "Maskierungszeichen ohne Folgezeichen."
+                    Else
+                        strKategorie = "Unbekannt"
+                        strErklaerung = "Escape-Sequenz noch nicht ausgewertet."
+                    End If
+                Else
+                    strKategorie = "Literal"
+                    Select Case strToken
+                        Case " "
+                            strErklaerung = "Ein Leerzeichen."
+                        Case vbTab
+                            strErklaerung = "Ein Tabulator."
+                        Case "-"
+                            strErklaerung = "Ein Bindestrich."
+                        Case Else
+                            strErklaerung = "Das tatsächliche Zeichen: " & strToken
+                    End Select
+                End If
+            End If
+        End If
+        'Kontextabhängige Korrekturen
+        If blnInKlasse And Not blnQuotiert Then
+            Select Case strToken
+                Case "^"
+                    If Not blnNegierungMoeglich Then
+                        strKategorie = "Literal"
+                        strErklaerung = "Das tatsächliche Zeichen ^."
+                    End If
+                Case "-"
+                    strKategorie = "Literal"
+                    strErklaerung = "Ein literaler Bindestrich."
+                Case "]"
+                    If blnKlassenanfang Then
+                        strKategorie = "Literal"
+                        strErklaerung = "Das tatsächliche Zeichen ]."
+                    End If
+            End Select
+        End If
+        'Sicherheitsprüfung gegen leere Token
+        If Len(strToken) = 0 Then
+            strToken = Mid$(strAusdruck, lngPos, 1)
+            strKategorie = "Fehler"
+            strErklaerung = "Interner Tokenisierungsfehler: leerer Token."
+        End If
+        AktualisiereTokenizerModifikatoren strToken, strKategorie, blnInKlasse, blnQuotiert, lngModifikatoren, lngGruppenTiefe, alngStapelModifikatoren
+        'Ergebnis schreiben
+        lngTMP3 = lngTMP3 + 1
+        avarErgebnis(lngTMP3, 1) = lngPos
+        avarErgebnis(lngTMP3, 2) = strToken
+        avarErgebnis(lngTMP3, 3) = strKategorie
+        avarErgebnis(lngTMP3, 4) = strErklaerung
+                'Kontext für den nächsten Token aktualisieren
+        If strKategorie <> "Ignoriert" And strKategorie <> "Kommentar" Then
+            If blnQuotiert Then
+                If strToken = "\E" Then
+                    blnQuotiert = False
+                ElseIf blnInKlasse Then
+                    blnKlassenanfang = False
+                    blnNegierungMoeglich = False
+                End If
+            ElseIf strToken = "\Q" Then
+                blnQuotiert = True
+                blnNegierungMoeglich = False
+            ElseIf blnInKlasse Then
+                Select Case strToken
+                    Case "^"
+                        If blnNegierungMoeglich Then
+                            blnNegierungMoeglich = False
+                        Else
+                            blnKlassenanfang = False
+                        End If
+                    Case "]"
+                        If Not blnKlassenanfang Then
+                            blnInKlasse = False
+                        End If
+                        blnKlassenanfang = False
+                        blnNegierungMoeglich = False
+                    Case Else
+                        blnKlassenanfang = False
+                        blnNegierungMoeglich = False
+                End Select
+            ElseIf strToken = "[" Then
+                blnInKlasse = True
+                blnKlassenanfang = True
+                blnNegierungMoeglich = True
+            End If
+        End If
+        lngPos = lngPos + Len(strToken)
+    Loop
+    'Array auf tatsächliche Größe reduzieren
+    ReDim avarAusgabe(1 To lngTMP3, 1 To 4)
+    For lngTMP1 = 1 To lngTMP3
+        For lngTMP2 = 1 To 4
+            avarAusgabe(lngTMP1, lngTMP2) = avarErgebnis(lngTMP1, lngTMP2)
+        Next lngTMP2
+    Next lngTMP1
+    TokenizePattern = avarAusgabe
+End Function
+' ----------------------------------------------------------------------
+' Überspringt im erweiterten Modus ignorierbare Zeichen.
+' ----------------------------------------------------------------------
+Private Function UeberspringeErweitert(ByVal strAusdruck As String, ByVal lngPos As Long, _
+                                      ByVal lngModifikatoren As Long, ByVal strZeilenende As String) As Long
+    Dim strToken As String, strKategorie As String, strErklaerung As String
+    Do While lngPos <= Len(strAusdruck)
+        If Not GetExtendedToken(strAusdruck, lngPos, False, False, lngModifikatoren, strZeilenende, strToken, strKategorie, strErklaerung) Then Exit Do
+        lngPos = lngPos + Len(strToken)
+    Loop
+    UeberspringeErweitert = lngPos
+End Function
+' ----------------------------------------------------------------------
+' Ermittelt die Position nach horizontalem Leerraum.
+' ----------------------------------------------------------------------
+Private Function UeberspringeHorizontal(ByVal strAusdruck As String, ByVal lngPos As Long) As Long
+    Do While lngPos <= Len(strAusdruck)
+        Select Case Mid$(strAusdruck, lngPos, 1)
+            Case " ", vbTab: lngPos = lngPos + 1
+            Case Else: Exit Do
+        End Select
+    Loop
+    UeberspringeHorizontal = lngPos
+End Function
+' ----------------------------------------------------------------------
+' Formatiert einen Codepoint als hexadezimale Unicode-Angabe.
+' ----------------------------------------------------------------------
+Private Function UnicodeHex( _
+    ByVal lngCodepoint As Long) As String
+    Dim strHexText As String
+    strHexText = Hex$(lngCodepoint)
+    If Len(strHexText) < 4 Then
+        strHexText = Right$("0000" & strHexText, 4)
+    End If
+    UnicodeHex = "U+" & strHexText
+End Function
+' ----------------------------------------------------------------------
+' Vergleicht dezimale Ganzzahltexte ohne numerischen Überlauf; führende
+' Nullen werden berücksichtigt.
+' ----------------------------------------------------------------------
+Private Function VergleicheGanzzahlen( _
+    ByVal strZahl1 As String, _
+    ByVal strZahl2 As String) As Long
+    Dim lngTMP1 As Long
+    'Führende Nullen entfernen
+    lngTMP1 = 1
+    Do While lngTMP1 < Len(strZahl1)
+        If Mid$(strZahl1, lngTMP1, 1) <> "0" Then Exit Do
+        lngTMP1 = lngTMP1 + 1
+    Loop
+    strZahl1 = Mid$(strZahl1, lngTMP1)
+    lngTMP1 = 1
+    Do While lngTMP1 < Len(strZahl2)
+        If Mid$(strZahl2, lngTMP1, 1) <> "0" Then Exit Do
+        lngTMP1 = lngTMP1 + 1
+    Loop
+    strZahl2 = Mid$(strZahl2, lngTMP1)
+    'Zahlen vergleichen
+    If Len(strZahl1) < Len(strZahl2) Then
+        VergleicheGanzzahlen = -1
+    ElseIf Len(strZahl1) > Len(strZahl2) Then
+        VergleicheGanzzahlen = 1
+    Else
+        VergleicheGanzzahlen = StrComp(strZahl1, strZahl2, vbBinaryCompare)
+    End If
+End Function
+' ----------------------------------------------------------------------
+' Zerlegt eine numerische Escape-Folge in Oktalanteil und verbleibende
+' Zeichen.
+' ----------------------------------------------------------------------
+Private Function ZerlegeOktalfolge( _
+    ByVal strZiffernfolge As String, _
+    ByRef strOktalTeil As String, _
+    ByRef lngCodepoint As Long, _
+    ByRef strLiteralerRest As String) As Boolean
+    Dim lngTMP1 As Long
+    Dim strZeichen As String
+    strOktalTeil = vbNullString
+    strLiteralerRest = vbNullString
+    lngCodepoint = 0
+    For lngTMP1 = 1 To Len(strZiffernfolge)
+        If lngTMP1 > 3 Then Exit For
+        strZeichen = Mid$(strZiffernfolge, lngTMP1, 1)
+        If Not strZeichen Like "[0-7]" Then Exit For
+        strOktalTeil = strOktalTeil & strZeichen
+        lngCodepoint = lngCodepoint * 8 + CLng(strZeichen)
+    Next lngTMP1
+    If Len(strOktalTeil) = 0 Then Exit Function
+    strLiteralerRest = Mid$(strZiffernfolge, Len(strOktalTeil) + 1)
+    ZerlegeOktalfolge = True
+End Function
+        ]]>
+    </code>
+        )
             }
         }
     End Function
