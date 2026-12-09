@@ -30,7 +30,7 @@ Beispieldateien werden von der Version **1.0.2.1** (_10.08.2026_) ab angeboten.
 
 ✔ **21** Formel-Beispiele
 
-✔ **22** VBA-Beispiele
+✔ **23** VBA-Beispiele
 
 ## Voraussetzungen
 
