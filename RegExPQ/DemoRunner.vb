@@ -222,6 +222,8 @@ Partial Public Class DemoRunner
                 CreateVBADemo_21()
             Case "vba_0022"
                 CreateVBADemo_22()
+            Case "vba_0023"
+                CreateVBADemo_23()
         End Select
     End Sub
     Public Sub DeleteDemoSheets()
@@ -809,6 +811,25 @@ Partial Public Class DemoRunner
                 Environment.NewLine &
                 ex.Message,
                 "Demo VBA 22",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error)
+        End Try
+    End Sub
+    Private Sub CreateVBADemo_23()
+        Try
+            Dim workbook As Excel.Workbook =
+                DemoPackageManager.ExtractAndOpen(
+                    App,
+                    "Demo_VBA_23.zip",
+                    "VBA_23")
+            workbook.Activate()
+        Catch ex As Exception
+            MessageBox.Show(
+                "Das VBA-Beispiel konnte nicht geöffnet werden." &
+                Environment.NewLine &
+                Environment.NewLine &
+                ex.Message,
+                "Demo VBA 23",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error)
         End Try

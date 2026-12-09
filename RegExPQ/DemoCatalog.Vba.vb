@@ -9138,6 +9138,866 @@ End Function
         ]]>
     </code>
         )
+            }, New DemoDefinition With {
+                .Id = "vba_0023",
+                .Category = DemoCategory.Vba,
+                .Title = "UserForm - Skalieren - Steuerelemente am Rand...",
+                .Tags = {"userform", "vba", "slider", "bildlaufleisten", "skalieren", "anpassen"},
+                .Description = TextBlock(
+    <text>
+        <![CDATA[
+Eine UserForm wird vergrößert oder verkleinert.
+Werden Steuerelemente anhand der Außenmaße skaliert, kann ihre Position im Innenbereich vom erwarteten Ergebnis abweichen.
+Rahmen und Titelleiste wachsen nicht proportional mit.
+
+UF_UserForm_Skalieren.xlsb
+
+Beim Klick auf "Demo erzeugen" wird das mitgelieferte ZIP-Archiv in folgenden Ordner entpackt:
+%TEMP%\Excel-VSTO-Toolbox\Demo_PQ_Formel_VBA
+
+Ein bereits vorhandener Demo-Ordner wird vorher gelöscht.
+Anschließend wird die enthaltene Excel-Arbeitsmappe geöffnet.
+
+!!!!!!!!WICHTIG!!!!!!!!
+Falls eine Datei aus dem Demo-Ordner noch geöffnet ist, kann der
+vorhandene Ordner nicht gelöscht und das Beispiel nicht erneut
+bereitgestellt werden.
+!!!!!!!!WICHTIG!!!!!!!!
+        ]]>
+    </text>
+        ),
+.CodeText = TextBlock(
+    <code>
+        <![CDATA[
+' modStart
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Public Sub Main_1()
+    Application.Goto Tabelle1.Range("A1"), True
+    frmBildlaufleiste.Show False
+End Sub
+Public Sub Main_2()
+    Application.Goto Tabelle1.Range("A1"), True
+    frmSlider.Show False
+End Sub
+
+' modSkalierung
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' ======================================================================
+' Skalierungsdemo | P5F - Quellcodedokumentation
+' Gemeinsame Logik für Bildlaufleisten und ActiveX-Slider.
+' Alle geometrischen Maße in Punkten, nicht Pixeln.
+' Keine direkte Abhängigkeit von MSComctlLib in diesem Modul.
+' ======================================================================
+' Die Enum-Werte entsprechen den nullbasierten ComboBox-Indizes.
+Public Enum SkalierungsMethode
+    skAussenmasse = 0
+    skInnenmasse = 1
+    skMittelpunkt = 2
+    skZentrierung = 3
+End Enum
+' Außenmaße enthalten Rahmen und Titelleiste; Innenmaße beschreiben die
+' für Steuerelemente verfügbare Fläche.
+Public Type TFormMasse
+    Breite As Double
+    Hoehe As Double
+    InnenBreite As Double
+    InnenHoehe As Double
+End Type
+' Originalgeometrie je Steuerelement. Keine fortlaufende Skalierung
+' der bereits veränderten Maße, um Rundungsdrift zu vermeiden.
+Public Type TControlMasse
+    Links As Double
+    Oben As Double
+    Breite As Double
+    Hoehe As Double
+End Type
+' Ganzzahlige Istwerte und Grenzen für die vier Regler.
+Public Type TReglerGrenzen
+    x As Long
+    y As Long
+    W As Long
+    H As Long
+    MaxX As Long
+    MaxY As Long
+    MinW As Long
+    MinH As Long
+    MaxW As Long
+    MaxH As Long
+End Type
+' ----------------------------------------------------------------------
+' Speichert Außen- und Innenmaße als unveränderliche Berechnungsbasis.
+' ----------------------------------------------------------------------
+Public Sub FormMasseSpeichern( _
+    ByVal frm As Object, _
+    ByRef Original As TFormMasse)
+    With Original
+        .Breite = frm.Width
+        .Hoehe = frm.Height
+        .InnenBreite = frm.InsideWidth
+        .InnenHoehe = frm.InsideHeight
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Speichert Position und Größe eines Steuerelements vor der ersten Skalierung.
+' ----------------------------------------------------------------------
+Public Sub ControlMasseSpeichern( _
+    ByVal ctl As MSForms.Control, _
+    ByRef Original As TControlMasse)
+    With Original
+        .Links = ctl.Left
+        .Oben = ctl.Top
+        .Breite = ctl.Width
+        .Hoehe = ctl.Height
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Berechnet Position und Größe aus den Originalmaßen.
+' AbstandX/Y wirken nur bei absoluter Zentrierung; alle Maße in Punkten.
+' frm ist bewusst Object: der Zugriff auf Width über MSForms.UserForm
+' führte im Entwicklungstest zu Laufzeitfehler 438.
+' ----------------------------------------------------------------------
+Public Sub SteuerelementSkalieren( _
+    ByVal frm As Object, _
+    ByVal ctl As MSForms.Control, _
+    ByVal Methode As SkalierungsMethode, _
+    ByRef Form0 As TFormMasse, _
+    ByRef Control0 As TControlMasse, _
+    Optional ByVal AbstandX As Double = 0, _
+    Optional ByVal AbstandY As Double = 0)
+    Dim W As Double, H As Double
+    Dim fx As Double, fy As Double
+    Dim l As Double, t As Double
+    Dim bw As Double, bh As Double
+    W = frm.InsideWidth
+    H = frm.InsideHeight
+    With Control0
+        Select Case Methode
+            ' Position und Größe proportional zu den Außenmaßen.
+            ' Rahmen und Titelleiste wachsen nicht proportional mit.
+            Case skAussenmasse
+                fx = frm.Width / Form0.Breite
+                fy = frm.Height / Form0.Hoehe
+                l = .Links * fx
+                t = .Oben * fy
+                bw = .Breite * fx
+                bh = .Hoehe * fy
+            ' Position und Größe proportional zur tatsächlichen Innenfläche.
+            Case skInnenmasse
+                fx = W / Form0.InnenBreite
+                fy = H / Form0.InnenHoehe
+                l = .Links * fx
+                t = .Oben * fy
+                bw = .Breite * fx
+                bh = .Hoehe * fy
+            ' Originalmittelpunkt proportional verschieben und die halbe
+            ' Originalgröße abziehen; die Buttonabmessungen bleiben konstant.
+            Case skMittelpunkt
+                fx = W / Form0.InnenBreite
+                fy = H / Form0.InnenHoehe
+                l = (.Links + .Breite / 2) * fx - .Breite / 2
+                t = (.Oben + .Hoehe / 2) * fy - .Hoehe / 2
+                bw = .Breite
+                bh = .Hoehe
+            ' Absolute Innenmitte mit optionalem festem Abstand.
+            ' Die ursprüngliche Position spielt hier keine Rolle.
+            Case skZentrierung
+                l = (W - .Breite) / 2 + AbstandX
+                t = (H - .Hoehe) / 2 + AbstandY
+                bw = .Breite
+                bh = .Hoehe
+            Case Else
+                Exit Sub
+        End Select
+    End With
+    ctl.Move l, t, bw, bh
+End Sub
+' ----------------------------------------------------------------------
+' Begrenzt zuerst die Größe, dann die Position relativ zum Excel-Fenster.
+' Wird nur bei Synchronisierung bzw. Reset ausgeführt, nicht permanent.
+' ----------------------------------------------------------------------
+Public Sub FensterBegrenzen(ByVal frm As Object)
+    Dim ew As Long, eh As Long
+    Dim x As Double, y As Double
+    ew = Int(Application.Width)
+    eh = Int(Application.Height)
+    If ew <= 0 Or eh <= 0 Then Exit Sub
+    With frm
+        'UserForm darf nicht groesser als Excel sein
+        .Width = Application.Min(.Width, ew)
+        .Height = Application.Min(.Height, eh)
+        'Relative Position innerhalb von Excel
+        x = .Left - Application.Left
+        y = .Top - Application.Top
+        'Position begrenzen
+        x = Application.Max(0, Application.Min(x, ew - .Width))
+        y = Application.Max(0, Application.Min(y, eh - .Height))
+        .Left = Application.Left + x
+        .Top = Application.Top + y
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Ermittelt aktuelle ganzzahlige Reglerwerte und zulässige Grenzen.
+' Position und Größe teilen sich den verfügbaren Platz im Excel-Fenster.
+' ----------------------------------------------------------------------
+Public Sub ReglerGrenzenBerechnen( _
+    ByVal frm As Object, _
+    ByRef G As TReglerGrenzen)
+    Dim ew As Long, eh As Long
+    ew = Int(Application.Width)
+    eh = Int(Application.Height)
+    With G
+        .x = CLng(frm.Left - Application.Left)
+        .y = CLng(frm.Top - Application.Top)
+        .W = CLng(frm.Width)
+        .H = CLng(frm.Height)
+        ' Bewegungsspielraum = Excel-Abmessung minus aktuelle Fenstergröße.
+        .MaxX = Application.Max(0, ew - .W)
+        .MaxY = Application.Max(0, eh - .H)
+        ' Maximale Größe = verbleibender Platz ab aktueller Position.
+        .MaxW = Application.Max(1, ew - .x)
+        .MaxH = Application.Max(1, eh - .y)
+        ' Reguläre Mindestgröße 240 x 200; bei Platzmangel oder bereits
+        ' kleinerem Fenster wird die Untergrenze entsprechend reduziert.
+        .MinW = Application.Min(240, .MaxW, .W)
+        .MinH = Application.Min(200, .MaxH, .H)
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Aktualisiert beide Reglertypen über ihre gemeinsamen Eigenschaften.
+' lo/hi sind die Zielgrenzen, v der gewünschte Wert.
+' ----------------------------------------------------------------------
+Public Sub ReglerAktualisieren( _
+    ByVal ctl As Object, _
+    ByVal lo As Long, _
+    ByVal hi As Long, _
+    ByVal v As Long)
+    Dim Aktiv As Boolean
+    v = Application.Max(lo, Application.Min(v, hi))
+    Aktiv = (lo < hi)
+    ' Bei fehlendem Spielraum bleibt der Regler deaktiviert.
+    ' Ein künstlicher Bereich vermeidet identische Min-/Max-Werte.
+    If lo = hi Then hi = lo + 1
+    With ctl
+        'Bisherigen Bereich bei Bedarf erweitern
+        If lo < .Min Then .Min = lo
+        If hi > .Max Then .Max = hi
+        'Wert nur bei Aenderung setzen
+        ' Zuerst einen im alten (erweiterten) und neuen Bereich gültigen
+        ' Wert setzen, erst danach die endgültigen Grenzen verengen.
+        If .Value <> v Then .Value = v
+        'Endgueltige Grenzen setzen
+        If .Max <> hi Then .Max = hi
+        If .Min <> lo Then .Min = lo
+        'Status nur bei Aenderung setzen
+        If .Enabled <> Aktiv Then .Enabled = Aktiv
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Stellt die Originalgröße und die linke obere Ecke des aktuellen
+' Excel-Fensters wieder her; die Methode bleibt hier unverändert.
+' ----------------------------------------------------------------------
+Public Sub FensterZuruecksetzen( _
+    ByVal frm As Object, _
+    ByRef Original As TFormMasse)
+    With frm
+        .Left = Application.Left
+        .Top = Application.Top
+        .Width = Original.Breite
+        .Height = Original.Hoehe
+    End With
+    FensterBegrenzen frm
+End Sub
+' ----------------------------------------------------------------------
+' Zeigt Faktoren, aktuelle Buttonmaße und Mittelpunktabweichung an.
+' Negative Abweichungen bedeuten links bzw. oberhalb der Innenmitte.
+' ----------------------------------------------------------------------
+Public Sub WerteAnzeigen(ByVal frm As Object, ByVal ctl As MSForms.Control, _
+    ByRef Form0 As TFormMasse)
+    MsgBox "Aussenfaktor X/Y: " & Format(frm.Width / Form0.Breite, "0.0000") & " / " & Format(frm.Height / Form0.Hoehe, "0.0000") & vbCrLf & "Innenfaktor X/Y: " & Format(frm.InsideWidth / Form0.InnenBreite, "0.0000") & " / " & Format(frm.InsideHeight / Form0.InnenHoehe, "0.0000") & vbCrLf & vbCrLf & "Button Left/Top: " & Format(ctl.Left, "0.00") & " / " & Format(ctl.Top, "0.00") & vbCrLf & "Button Width/Height: " & Format(ctl.Width, "0.00") & " / " & Format(ctl.Height, "0.00") & vbCrLf & "Abweichung von Mitte X/Y: " & Format(ctl.Left + ctl.Width / 2 - frm.InsideWidth / 2, "0.00") & " / " & Format(ctl.Top + ctl.Height / 2 - frm.InsideHeight / 2, "0.00"), vbInformation, ctl.Caption
+End Sub
+' ----------------------------------------------------------------------
+' Legt gemeinsame Ausgangsgröße und Position beider UserForms fest.
+' ----------------------------------------------------------------------
+Public Sub DemoFensterInitialisieren(ByVal frm As Object, ByVal Titel As String)
+    With frm
+        .Caption = Titel
+        .StartUpPosition = 0
+        .Width = 300
+        .Height = 270
+        .Left = Application.Left
+        .Top = Application.Top
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Erzeugt die gemeinsamen Steuerelemente zur Laufzeit.
+' Die ByRef-Parameter liefern die Objektreferenzen an die UserForm zurück.
+' ----------------------------------------------------------------------
+Public Sub DemoControlsInitialisieren(ByVal frm As Object, _
+    ByRef cbo As MSForms.ComboBox, ByRef lbl As MSForms.Label, _
+    ByRef cmd As MSForms.CommandButton, ByRef cmdTest As MSForms.CommandButton, _
+    ByRef cmdReset As MSForms.CommandButton, ByRef cmdResetAlles As MSForms.CommandButton)
+    'Auswahl der Skalierungsmethode
+    ' Reihenfolge der Einträge muss mit SkalierungsMethode übereinstimmen.
+    Set cbo = frm.Controls.Add("Forms.ComboBox.1")
+    With cbo
+        .Style = fmStyleDropDownList
+        .AddItem "1 - Außenmaße"
+        .AddItem "2 - Innenmaße"
+        .AddItem "3 - Mittelpunkt"
+        .AddItem "4 - Zentrierung"
+        .ListIndex = 0
+    End With
+    'Informationsanzeige
+    Set lbl = frm.Controls.Add("Forms.Label.1")
+    'Button erstellen
+    Set cmd = frm.Controls.Add("Forms.CommandButton.1")
+    With cmd
+        .Caption = "Werte"
+        .BackColor = vbGreen
+        .Width = 60
+        .Height = 24
+        .Left = (frm.InsideWidth - .Width) / 2
+        .Top = (frm.InsideHeight - .Height) / 2
+    End With
+    'Zweiten Button erstellen
+    ' Außermittige Ausgangsposition macht Methode 3 und 4 unterscheidbar.
+    Set cmdTest = frm.Controls.Add("Forms.CommandButton.1")
+    With cmdTest
+        .Caption = "Test"
+        .BackColor = vbYellow
+        .Width = 60
+        .Height = 24
+        .Left = 30
+        .Top = 75
+    End With
+    'Reset-Buttons erstellen
+    Set cmdReset = frm.Controls.Add("Forms.CommandButton.1", "cmdReset")
+    With cmdReset
+        .Caption = "Reset Position/Groesse"
+        .ControlTipText = "Position und Groesse zuruecksetzen"
+    End With
+    Set cmdResetAlles = frm.Controls.Add("Forms.CommandButton.1", "cmdResetAlles")
+    With cmdResetAlles
+        .Caption = "Reset Alles"
+        .ControlTipText = "Auch Skalierungsmethode zuruecksetzen"
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Ordnet Bedien- und Anzeigeelemente im Innenbereich an und skaliert
+' nur die beiden Demo-Buttons nach der ausgewählten Methode.
+' ----------------------------------------------------------------------
+Public Sub DemoLayout(ByVal frm As Object, _
+    ByVal cbo As MSForms.ComboBox, ByVal lbl As MSForms.Label, _
+    ByVal cmd As MSForms.CommandButton, ByVal cmdTest As MSForms.CommandButton, _
+    ByVal cmdReset As MSForms.CommandButton, ByVal cmdResetAlles As MSForms.CommandButton, _
+    ByRef Form0 As TFormMasse, ByRef Button0 As TControlMasse, _
+    ByRef ButtonTest0 As TControlMasse)
+    Dim W As Double, H As Double, ResetBreite As Double
+    W = frm.InsideWidth
+    H = frm.InsideHeight
+    'ComboBox positionieren
+    cbo.Move 20, 20, W - 40, 18
+    ' Je 20 Punkte Außenabstand und 8 Punkte zwischen den Reset-Buttons.
+    ResetBreite = (W - 48) / 2
+    ' Reset-Buttons Position
+    cmdReset.Move 20, 43, ResetBreite, 18
+    cmdResetAlles.Move 28 + ResetBreite, 43, ResetBreite, 18
+    'Steuerelement skalieren
+    SteuerelementSkalieren frm, cmd, cbo.ListIndex, Form0, Button0
+    'Gelben Button skalieren
+    ' Nur bei Methode 4: 36 Punkte oberhalb der Mitte, damit die
+    ' beiden Demo-Buttons nicht deckungsgleich angeordnet werden.
+    SteuerelementSkalieren frm, cmdTest, cbo.ListIndex, Form0, ButtonTest0, 0, -36
+    'Informationsanzeige
+    lbl.Move 20, H - 48, W - 40, 30
+    lbl.Caption = "Aussen: " & Format(frm.Width, "0.0") & " x " & Format(frm.Height, "0.0") & vbCrLf & "Innen: " & Format(W, "0.0") & " x " & Format(H, "0.0")
+End Sub
+' ----------------------------------------------------------------------
+' Begrenzt das Fenster und gleicht alle vier Regler mit den Istmaßen ab.
+' Die aufrufende UserForm muss dabei ihre Ereignisse absichern.
+' ----------------------------------------------------------------------
+Public Sub DemoReglerSynchronisieren(ByVal frm As Object, _
+    ByVal ReglerX As Object, ByVal ReglerY As Object, _
+    ByVal ReglerW As Object, ByVal ReglerH As Object)
+    Dim Grenzen As TReglerGrenzen
+    FensterBegrenzen frm
+    ReglerGrenzenBerechnen frm, Grenzen
+    With Grenzen
+        ReglerAktualisieren ReglerX, 0, .MaxX, .x
+        ReglerAktualisieren ReglerY, 0, .MaxY, .y
+        ReglerAktualisieren ReglerW, .MinW, .MaxW, .W
+        ReglerAktualisieren ReglerH, .MinH, .MaxH, .H
+    End With
+End Sub
+
+' frmBildlaufleiste
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' ======================================================================
+' Skalierungsdemo | P5F - Quellcodedokumentation
+' MSForms-Bildlaufleisten; kein zusätzlicher Slider-Verweis
+' für diese UserForm selbst erforderlich.
+' Gemeinsame Berechnungen und Bedienelemente: modSkalierung.
+' X/Y verschieben, W/H ändern Breite und Höhe.
+' ======================================================================
+Private WithEvents sbX As MSForms.ScrollBar
+Private WithEvents sbY As MSForms.ScrollBar
+Private WithEvents sbW As MSForms.ScrollBar
+Private WithEvents sbH As MSForms.ScrollBar
+Private WithEvents cbo As MSForms.ComboBox
+Private WithEvents cmd As MSForms.CommandButton
+Private lbl As MSForms.Label
+' Sperrt Ereignisse während der Initialisierung.
+Private bereit As Boolean
+Private WithEvents cmdTest As MSForms.CommandButton
+' Originalmaße der Form und beider Demo-Buttons.
+Private Form0 As TFormMasse
+Private Button0 As TControlMasse
+Private ButtonTest0 As TControlMasse
+' Sperrt verschachtelte Ereignisse während Synchronisierung und Reset.
+Private Aktualisierung As Boolean
+Private WithEvents cmdReset As MSForms.CommandButton
+Private WithEvents cmdResetAlles As MSForms.CommandButton
+' ----------------------------------------------------------------------
+' Erzeugt die Regler und gemeinsamen Steuerelemente zur Laufzeit.
+' Erst nach Speicherung aller Originalmaße wird die Ereignislogik freigegeben.
+' ----------------------------------------------------------------------
+Private Sub UserForm_Initialize()
+    Dim Auswahl As MSForms.ComboBox
+    Dim Werte As MSForms.CommandButton, Test As MSForms.CommandButton
+    Dim ResetTaste As MSForms.CommandButton, ResetAlles As MSForms.CommandButton
+    DemoFensterInitialisieren Me, "Skalierungsdemo - Bildlaufleisten"
+    Set sbX = Me.Controls.Add("Forms.ScrollBar.1")
+    Set sbY = Me.Controls.Add("Forms.ScrollBar.1")
+    Set sbW = Me.Controls.Add("Forms.ScrollBar.1")
+    Set sbH = Me.Controls.Add("Forms.ScrollBar.1")
+    ScrollBarInit sbX, fmOrientationHorizontal, 0, CLng(Application.Width), 0
+    ScrollBarInit sbY, fmOrientationVertical, 0, CLng(Application.Height), 0
+    ScrollBarInit sbW, fmOrientationHorizontal, 240, CLng(Application.Max(300, Application.Width)), 300
+    ScrollBarInit sbH, fmOrientationVertical, 200, CLng(Application.Max(270, Application.Height)), 270
+    DemoControlsInitialisieren Me, Auswahl, lbl, Werte, Test, ResetTaste, ResetAlles
+    ' Die zurückgegebenen Objekte an WithEvents-Variablen binden,
+    ' damit die UserForm ihre Ereignisse empfangen kann.
+    Set cbo = Auswahl
+    Set cmd = Werte
+    Set cmdTest = Test
+    Set cmdReset = ResetTaste
+    Set cmdResetAlles = ResetAlles
+    FormMasseSpeichern Me, Form0
+    ControlMasseSpeichern cmd, Button0
+    ControlMasseSpeichern cmdTest, ButtonTest0
+    ' Erst jetzt sind alle Objekte und Originalmaße verfügbar.
+    bereit = True
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Initialisiert Ausrichtung, Wertebereich und Schrittweiten der MSForms-Bildlaufleiste.
+' ----------------------------------------------------------------------
+Private Sub ScrollBarInit( _
+    ByVal s As MSForms.ScrollBar, _
+    ByVal o As MSForms.fmOrientation, _
+    ByVal lo As Long, _
+    ByVal hi As Long, _
+    ByVal v As Long)
+    With s
+        .Orientation = o
+        .Min = lo
+        .Max = hi
+        .Value = v
+        .SmallChange = 1
+        .LargeChange = 10
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Positioniert die vier Regler am Innenrand und delegiert das übrige Layout.
+' ----------------------------------------------------------------------
+Private Sub LayoutDemo()
+    Dim W As Double, H As Double
+    If Not bereit Then Exit Sub
+    W = Me.InsideWidth
+    H = Me.InsideHeight
+    'Bildlaufleisten positionieren
+    sbX.Move 15, 0, W - 30, 15
+    sbY.Move 0, 15, 15, H - 30
+    sbW.Move 15, H - 15, W - 30, 15
+    sbH.Move W - 15, 15, 15, H - 30
+    DemoLayout Me, cbo, lbl, cmd, cmdTest, cmdReset, cmdResetAlles, Form0, Button0, ButtonTest0
+End Sub
+' ----------------------------------------------------------------------
+' Synchronisiert Fenster, Regler und Layout. Die Sperre verhindert
+' rekursive Ereignisaufrufe und wird auch im Fehlerfall aufgehoben.
+' ----------------------------------------------------------------------
+Private Sub ReglerSynchronisieren()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    On Error GoTo Fehler
+    ' Programmgesteuerte Änderungen können weitere Ereignisse auslösen.
+    Aktualisierung = True
+    DemoReglerSynchronisieren Me, sbX, sbY, sbW, sbH
+    LayoutDemo
+    ' Neuzeichnen gegen Grafikartefakte nach dem Verschieben der Controls.
+    Me.Repaint
+    Aktualisierung = False
+    Exit Sub
+Fehler:
+    Aktualisierung = False
+    MsgBox "Fehler " & Err.Number & vbCrLf & Err.Description, vbExclamation, "ReglerSynchronisieren"
+End Sub
+' ----------------------------------------------------------------------
+' Setzt Position und Größe zurück; Alles=True setzt auch die Methode zurück.
+' Zwischenzustände werden nicht einzeln synchronisiert.
+' ----------------------------------------------------------------------
+Private Sub ResetAusfuehren( _
+    ByVal Alles As Boolean)
+    If Not bereit Or Aktualisierung Then Exit Sub
+    On Error GoTo Fehler
+    ' Programmgesteuerte Änderungen können weitere Ereignisse auslösen.
+    Aktualisierung = True
+    ' Resize- und Change-Ereignisse bleiben während des Reset gesperrt.
+    FensterZuruecksetzen Me, Form0
+    If Alles Then cbo.ListIndex = skAussenmasse
+    Aktualisierung = False
+    ReglerSynchronisieren
+    Exit Sub
+Fehler:
+    Aktualisierung = False
+    MsgBox "Fehler " & Err.Number & vbCrLf & Err.Description, vbExclamation, "ResetAusfuehren"
+End Sub
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    Application.Goto Tabelle2.Range("A1"), True
+End Sub
+' ----------------------------------------------------------------------
+' Reagiert auf Größenänderungen, sofern keine Aktualisierung läuft.
+' ----------------------------------------------------------------------
+Private Sub UserForm_Resize()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Wendet die gewählte Skalierungsmethode auf die Demo-Buttons an.
+' ----------------------------------------------------------------------
+Private Sub cbo_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    LayoutDemo
+    ' Neuzeichnen gegen Grafikartefakte nach dem Verschieben der Controls.
+    Me.Repaint
+End Sub
+' ----------------------------------------------------------------------
+' Übernimmt die horizontale Position relativ zu Excel und synchronisiert die Regler.
+' ----------------------------------------------------------------------
+Private Sub sbX_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    Me.Left = Application.Left + sbX.Value
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Übernimmt die vertikale Position relativ zu Excel und synchronisiert die Regler.
+' ----------------------------------------------------------------------
+Private Sub sbY_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    Me.Top = Application.Top + sbY.Value
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Übernimmt die Fensterbreite und synchronisiert die Regler.
+' ----------------------------------------------------------------------
+Private Sub sbW_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    Me.Width = sbW.Value
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Übernimmt die Fensterhöhe und synchronisiert die Regler.
+' ----------------------------------------------------------------------
+Private Sub sbH_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    Me.Height = sbH.Value
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Ermöglicht die sichtbare Größenänderung bereits während des Ziehens.
+' ----------------------------------------------------------------------
+' Für X/Y bewusst kein Scroll-Handler: der Regler würde sich
+' beim Verschieben unter dem Mauszeiger bewegen und kann zittern.
+Private Sub sbW_Scroll()
+    sbW_Change
+End Sub
+' ----------------------------------------------------------------------
+' Ermöglicht die sichtbare Größenänderung bereits während des Ziehens.
+' ----------------------------------------------------------------------
+Private Sub sbH_Scroll()
+    sbH_Change
+End Sub
+' ----------------------------------------------------------------------
+' Zeigt die aktuellen Messwerte des grünen Buttons.
+' ----------------------------------------------------------------------
+Private Sub cmd_Click()
+    WerteAnzeigen Me, cmd, Form0
+End Sub
+' ----------------------------------------------------------------------
+' Zeigt die aktuellen Messwerte des gelben Buttons.
+' ----------------------------------------------------------------------
+Private Sub cmdTest_Click()
+    WerteAnzeigen Me, cmdTest, Form0
+End Sub
+' ----------------------------------------------------------------------
+' Setzt Position und Größe zurück, behält die Methode bei.
+' ----------------------------------------------------------------------
+Private Sub cmdReset_Click()
+    ResetAusfuehren False
+End Sub
+' ----------------------------------------------------------------------
+' Setzt Position, Größe und Skalierungsmethode zurück.
+' ----------------------------------------------------------------------
+Private Sub cmdResetAlles_Click()
+    ResetAusfuehren True
+End Sub
+
+' frmSlider
+Option Explicit
+' Excel -VSTO - Toolbox
+' Power Query, VBA und Formel - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+' ======================================================================
+' Skalierungsdemo | P5F - Quellcodedokumentation
+' ActiveX-Slider: Microsoft Windows Common Controls 6.0;
+' Verweis auf MSComctlLib und verfügbares Slider-Control erforderlich.
+' Gemeinsame Berechnungen und Bedienelemente: modSkalierung.
+' X/Y verschieben, W/H ändern Breite und Höhe.
+' ======================================================================
+Private WithEvents slX As MSComctlLib.Slider
+Private WithEvents slY As MSComctlLib.Slider
+Private WithEvents slW As MSComctlLib.Slider
+Private WithEvents slH As MSComctlLib.Slider
+Private WithEvents cbo As MSForms.ComboBox
+Private WithEvents cmd As MSForms.CommandButton
+Private lbl As MSForms.Label
+' Sperrt Ereignisse während der Initialisierung.
+Private bereit As Boolean
+' Explizite Orientierungswerte des ActiveX-Sliders.
+Private Const SliderHorizontal As Long = 0
+Private Const SliderVertikal As Long = 1
+Private WithEvents cmdTest As MSForms.CommandButton
+' Originalmaße der Form und beider Demo-Buttons.
+Private Form0 As TFormMasse
+Private Button0 As TControlMasse
+Private ButtonTest0 As TControlMasse
+' Sperrt verschachtelte Ereignisse während Synchronisierung und Reset.
+Private Aktualisierung As Boolean
+Private WithEvents cmdReset As MSForms.CommandButton
+Private WithEvents cmdResetAlles As MSForms.CommandButton
+' ----------------------------------------------------------------------
+' Erzeugt die Regler und gemeinsamen Steuerelemente zur Laufzeit.
+' Erst nach Speicherung aller Originalmaße wird die Ereignislogik freigegeben.
+' ----------------------------------------------------------------------
+Private Sub UserForm_Initialize()
+    Dim Auswahl As MSForms.ComboBox
+    Dim Werte As MSForms.CommandButton, Test As MSForms.CommandButton
+    Dim ResetTaste As MSForms.CommandButton, ResetAlles As MSForms.CommandButton
+    DemoFensterInitialisieren Me, "Skalierungsdemo - Slider"
+    Set slX = Me.Controls.Add("MSComctlLib.Slider.2", "SliderX")
+    Set slY = Me.Controls.Add("MSComctlLib.Slider.2", "SliderY")
+    Set slW = Me.Controls.Add("MSComctlLib.Slider.2", "SliderW")
+    Set slH = Me.Controls.Add("MSComctlLib.Slider.2", "SliderH")
+    'Slider initialisieren
+    SliderInit slX, SliderHorizontal, 0, CLng(Application.Width), 0
+    SliderInit slY, SliderVertikal, 0, CLng(Application.Height), 0
+    SliderInit slW, SliderHorizontal, 240, CLng(Application.Max(300, Application.Width)), 300
+    SliderInit slH, SliderVertikal, 200, CLng(Application.Max(270, Application.Height)), 270
+    DemoControlsInitialisieren Me, Auswahl, lbl, Werte, Test, ResetTaste, ResetAlles
+    ' Die zurückgegebenen Objekte an WithEvents-Variablen binden,
+    ' damit die UserForm ihre Ereignisse empfangen kann.
+    Set cbo = Auswahl
+    Set cmd = Werte
+    Set cmdTest = Test
+    Set cmdReset = ResetTaste
+    Set cmdResetAlles = ResetAlles
+    FormMasseSpeichern Me, Form0
+    ControlMasseSpeichern cmd, Button0
+    ControlMasseSpeichern cmdTest, ButtonTest0
+    ' Erst jetzt sind alle Objekte und Originalmaße verfügbar.
+    bereit = True
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Initialisiert den ActiveX-Slider. Die Reihenfolge der Grenzen ist wichtig.
+' ----------------------------------------------------------------------
+Private Sub SliderInit( _
+    ByVal s As MSComctlLib.Slider, _
+    ByVal o As Long, _
+    ByVal lo As Long, _
+    ByVal hi As Long, _
+    ByVal v As Long)
+    With s
+        .Orientation = o
+        ' Standardbereich des Sliders zunächst erweitern, dann Value setzen.
+        ' Min erst danach erhöhen, sonst droht Fehler 380.
+        .Max = hi
+        .Value = v
+        .Min = lo
+        .SmallChange = 1
+        .LargeChange = 10
+        .TickStyle = sldNoTicks
+    End With
+End Sub
+' ----------------------------------------------------------------------
+' Positioniert die vier Regler am Innenrand und delegiert das übrige Layout.
+' ----------------------------------------------------------------------
+Private Sub LayoutDemo()
+    Dim W As Double, H As Double
+    If Not bereit Then Exit Sub
+    W = Me.InsideWidth
+    H = Me.InsideHeight
+    'Slider positionieren
+    ' Geometrie über die Controls-Auflistung der UserForm setzen.
+    Me.Controls("SliderX").Move 15, 0, W - 30, 15
+    Me.Controls("SliderY").Move 0, 15, 15, H - 30
+    Me.Controls("SliderW").Move 15, H - 15, W - 30, 15
+    Me.Controls("SliderH").Move W - 15, 15, 15, H - 30
+    DemoLayout Me, cbo, lbl, cmd, cmdTest, cmdReset, cmdResetAlles, Form0, Button0, ButtonTest0
+End Sub
+' ----------------------------------------------------------------------
+' Synchronisiert Fenster, Regler und Layout. Die Sperre verhindert
+' rekursive Ereignisaufrufe und wird auch im Fehlerfall aufgehoben.
+' ----------------------------------------------------------------------
+Private Sub ReglerSynchronisieren()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    On Error GoTo Fehler
+    ' Programmgesteuerte Änderungen können weitere Ereignisse auslösen.
+    Aktualisierung = True
+    DemoReglerSynchronisieren Me, slX, slY, slW, slH
+    LayoutDemo
+    ' Neuzeichnen gegen Grafikartefakte nach dem Verschieben der Controls.
+    Me.Repaint
+    Aktualisierung = False
+    Exit Sub
+Fehler:
+    Aktualisierung = False
+    MsgBox "Fehler " & Err.Number & vbCrLf & Err.Description, vbExclamation, "ReglerSynchronisieren"
+End Sub
+' ----------------------------------------------------------------------
+' Setzt Position und Größe zurück; Alles=True setzt auch die Methode zurück.
+' Zwischenzustände werden nicht einzeln synchronisiert.
+' ----------------------------------------------------------------------
+Private Sub ResetAusfuehren( _
+    ByVal Alles As Boolean)
+    If Not bereit Or Aktualisierung Then Exit Sub
+    On Error GoTo Fehler
+    ' Programmgesteuerte Änderungen können weitere Ereignisse auslösen.
+    Aktualisierung = True
+    ' Resize- und Change-Ereignisse bleiben während des Reset gesperrt.
+    FensterZuruecksetzen Me, Form0
+    If Alles Then cbo.ListIndex = skAussenmasse
+    Aktualisierung = False
+    ReglerSynchronisieren
+    Exit Sub
+Fehler:
+    Aktualisierung = False
+    MsgBox "Fehler " & Err.Number & vbCrLf & Err.Description, vbExclamation, "ResetAusfuehren"
+End Sub
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    Application.Goto Tabelle2.Range("A1"), True
+End Sub
+' ----------------------------------------------------------------------
+' Reagiert auf Größenänderungen, sofern keine Aktualisierung läuft.
+' ----------------------------------------------------------------------
+Private Sub UserForm_Resize()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Wendet die gewählte Skalierungsmethode auf die Demo-Buttons an.
+' ----------------------------------------------------------------------
+Private Sub cbo_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    LayoutDemo
+    ' Neuzeichnen gegen Grafikartefakte nach dem Verschieben der Controls.
+    Me.Repaint
+End Sub
+' ----------------------------------------------------------------------
+' Übernimmt die horizontale Position relativ zu Excel und synchronisiert die Regler.
+' ----------------------------------------------------------------------
+Private Sub slX_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    Me.Left = Application.Left + slX.Value
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Übernimmt die vertikale Position relativ zu Excel und synchronisiert die Regler.
+' ----------------------------------------------------------------------
+Private Sub slY_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    Me.Top = Application.Top + slY.Value
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Übernimmt die Fensterbreite und synchronisiert die Regler.
+' ----------------------------------------------------------------------
+Private Sub slW_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    Me.Width = slW.Value
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Übernimmt die Fensterhöhe und synchronisiert die Regler.
+' ----------------------------------------------------------------------
+Private Sub slH_Change()
+    If Not bereit Or Aktualisierung Then Exit Sub
+    Me.Height = slH.Value
+    ReglerSynchronisieren
+End Sub
+' ----------------------------------------------------------------------
+' Ermöglicht die sichtbare Größenänderung bereits während des Ziehens.
+' ----------------------------------------------------------------------
+' Für X/Y bewusst kein Scroll-Handler: der Regler würde sich
+' beim Verschieben unter dem Mauszeiger bewegen und kann zittern.
+Private Sub slW_Scroll()
+    slW_Change
+End Sub
+' ----------------------------------------------------------------------
+' Ermöglicht die sichtbare Größenänderung bereits während des Ziehens.
+' ----------------------------------------------------------------------
+Private Sub slH_Scroll()
+    slH_Change
+End Sub
+' ----------------------------------------------------------------------
+' Zeigt die aktuellen Messwerte des grünen Buttons.
+' ----------------------------------------------------------------------
+Private Sub cmd_Click()
+    WerteAnzeigen Me, cmd, Form0
+End Sub
+' ----------------------------------------------------------------------
+' Zeigt die aktuellen Messwerte des gelben Buttons.
+' ----------------------------------------------------------------------
+Private Sub cmdTest_Click()
+    WerteAnzeigen Me, cmdTest, Form0
+End Sub
+' ----------------------------------------------------------------------
+' Setzt Position und Größe zurück, behält die Methode bei.
+' ----------------------------------------------------------------------
+Private Sub cmdReset_Click()
+    ResetAusfuehren False
+End Sub
+' ----------------------------------------------------------------------
+' Setzt Position, Größe und Skalierungsmethode zurück.
+' ----------------------------------------------------------------------
+Private Sub cmdResetAlles_Click()
+    ResetAusfuehren True
+End Sub
+        ]]>
+    </code>
+        )
             }
         }
     End Function
