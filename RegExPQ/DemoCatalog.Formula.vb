@@ -1189,6 +1189,43 @@ bereitgestellt werden.
         ]]>
     </code>
         )
+            },
+            New DemoDefinition With {
+                .Id = "formula_0022",
+                .Category = DemoCategory.Formula,
+                .Title = "GRUPPIERENNACH & PIVOTMIT - Auswertungen...",
+                .Tags = {"gruppierennach", "pivotmit", "let", "pivot", "stunden", "tage", "telefonlisten"},
+                .Description = TextBlock(
+    <text>
+        <![CDATA[
+Von einfachen Gruppierungen bis zur frei konfigurierbaren Kreuztabelle:
+16 Formelblätter und zwei klassische PivotTables zeigen verschiedene Wege zur Auswertung derselben fiktiven Telefoniedaten.
+
+Demo_GRUPPIERENNACH_PIVOTMIT_Telefonliste.xlsx
+
+Beim Klick auf "Demo erzeugen" wird das mitgelieferte ZIP-Archiv in folgenden Ordner entpackt:
+%TEMP%\Excel-VSTO-Toolbox\
+
+Ein bereits vorhandener Demo-Ordner wird vorher gelöscht.
+Anschließend wird die enthaltene Excel-Arbeitsmappe geöffnet.
+
+!!!!!!!!WICHTIG!!!!!!!!
+Falls eine Datei aus dem Demo-Ordner noch geöffnet ist, kann der
+vorhandene Ordner nicht gelöscht und das Beispiel nicht erneut
+bereitgestellt werden.
+!!!!!!!!WICHTIG!!!!!!!!
+        ]]>
+    </text>
+        ),
+.CodeText = TextBlock(
+    <code>
+        <![CDATA[
+Da es 16 Formelblätter sind:
+Würde den Rahmen sprengen und keinen Sinn machen.
+Formeln bitte der Beispieldatei entnehmen. ;-)
+        ]]>
+    </code>
+        )
             }
         }
     End Function
