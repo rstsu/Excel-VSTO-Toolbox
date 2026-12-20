@@ -4960,6 +4960,43 @@ in
         ]]>
     </code>
         )
+            },
+            New DemoDefinition With {
+                .Id = "pq_0036",
+                .Category = DemoCategory.PowerQuery,
+                .Title = "GRUPPIERENNACH & PIVOTMIT - in PQ nachgebildet...",
+                .Tags = {"funktionen", "power query", "gruppierennach", "pivotmit", "nachgebildet", "varianten"},
+                .Description = TextBlock(
+    <text>
+        <![CDATA[
+Die Excel-Funktionen GRUPPIERENNACH und PIVOTMIT werden mit eigenen Power-Query-Funktionen nachempfunden.
+Aus einer fiktiven Telefonliste entstehen flexibel konfigurierbare Gruppierungen und Kreuztabellen.
+
+Demo_Power_Query_GRUPPIERENNACH_PIVOTMIT_nachgebildet.xlsb
+
+Beim Klick auf "Demo erzeugen" wird das mitgelieferte ZIP-Archiv in folgenden Ordner entpackt:
+%TEMP%\Excel-VSTO-Toolbox\
+
+Ein bereits vorhandener Demo-Ordner wird vorher gelöscht.
+Anschließend wird die enthaltene Excel-Arbeitsmappe geöffnet.
+
+!!!!!!!!WICHTIG!!!!!!!!
+Falls eine Datei aus dem Demo-Ordner noch geöffnet ist, kann der
+vorhandene Ordner nicht gelöscht und das Beispiel nicht erneut
+bereitgestellt werden.
+!!!!!!!!WICHTIG!!!!!!!!
+        ]]>
+    </text>
+        ),
+.CodeText = TextBlock(
+    <code>
+        <![CDATA[
+Da es 30 Abfragen/Funktionen sind:
+Würde den Rahmen sprengen und keinen Sinn machen.
+M-Code bitte der Beispieldatei entnehmen. ;-)
+        ]]>
+    </code>
+        )
             }
         }
     End Function

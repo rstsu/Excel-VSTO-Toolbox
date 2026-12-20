@@ -136,6 +136,8 @@ Partial Public Class DemoRunner
                 CreatePQ_Regex_Formel_VBA_Demo()
             Case "pq_0035"
                 CreateFormel_PQ_Pivot_Demo()
+            Case "pq_0036"
+                CreatePowerQueryDemo_36()
             Case "formula_001"
                 CreateFormulaDemo_1()
             Case "formula_002"
@@ -623,6 +625,25 @@ Partial Public Class DemoRunner
                 Environment.NewLine &
                 ex.Message,
                 "Demo PQ 033",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error)
+        End Try
+    End Sub
+    Private Sub CreatePowerQueryDemo_36()
+        Try
+            Dim workbook As Excel.Workbook =
+                DemoPackageManager.ExtractAndOpen(
+                    App,
+                    "Demo_PQ_36.zip",
+                    "PQ_036")
+            workbook.Activate()
+        Catch ex As Exception
+            MessageBox.Show(
+                "Das Power-Query-Beispiel konnte nicht geöffnet werden." &
+                Environment.NewLine &
+                Environment.NewLine &
+                ex.Message,
+                "Demo PQ 036",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error)
         End Try
