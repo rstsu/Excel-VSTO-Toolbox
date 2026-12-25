@@ -9998,6 +9998,999 @@ End Sub
         ]]>
     </code>
         )
+            }, New DemoDefinition With {
+                .Id = "vba_0024",
+                .Category = DemoCategory.Vba,
+                .Title = "Outlook - Task anlegen, ändern, auslesen...",
+                .Tags = {"outlook", "task", "vba", "entryid", "storeid", "aufgaben"},
+                .Description = TextBlock(
+    <text>
+        <![CDATA[
+Outlook-Aufgaben aus Excel verwalten.
+Excel und klassisches Outlook für Windows mit eingerichtetem Profil.
+
+Demo_Excel_Outlook_Task.xlsb
+
+Beim Klick auf "Demo erzeugen" wird das mitgelieferte ZIP-Archiv in folgenden Ordner entpackt:
+%TEMP%\Excel-VSTO-Toolbox\Demo_PQ_Formel_VBA
+
+Ein bereits vorhandener Demo-Ordner wird vorher gelöscht.
+Anschließend wird die enthaltene Excel-Arbeitsmappe geöffnet.
+
+!!!!!!!!WICHTIG!!!!!!!!
+Falls eine Datei aus dem Demo-Ordner noch geöffnet ist, kann der
+vorhandene Ordner nicht gelöscht und das Beispiel nicht erneut
+bereitgestellt werden.
+!!!!!!!!WICHTIG!!!!!!!!
+        ]]>
+    </text>
+        ),
+.CodeText = TextBlock(
+    <code>
+        <![CDATA[
+' modAufgabeAendern
+' Excel - VSTO - Toolbox
+' VBA, Outlook, Task - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Option Explicit
+Public Sub AufgabeAendern()
+    Dim objTabelle As ListObject
+    Dim varSpalten As Variant
+    Dim lngSpalte As Long
+    Dim rngZeile As Range
+    Dim strFehler As String
+    On Error GoTo Fehler
+    Set objTabelle = ThisWorkbook.Worksheets("Aufgaben").ListObjects("tblAufgaben")
+    varSpalten = Array("Start", "Fällig", "Betreff", "Beschreibung", "Status", "Priorität", "Erledigt in %", "Erinnerung", "EntryID", "StoreID", "Ergebnis")
+    For lngSpalte = 1 To 11
+        If objTabelle.ListColumns(lngSpalte).Name <> varSpalten(lngSpalte - 1) Then Err.Raise vbObjectError + 301, , "Spaltenfolge prüfen. Erwartet wird " & varSpalten(lngSpalte - 1)
+    Next lngSpalte
+    If Not ActiveSheet Is objTabelle.Parent Then
+        MsgBox "Bitte das Blatt Aufgaben aktivieren.", vbInformation
+    ElseIf ThisWorkbook.ReadOnly Or objTabelle.Parent.ProtectContents Then
+        MsgBox "Bitte Schreibschutz bzw. Blattschutz prüfen.", vbExclamation
+    ElseIf TypeName(Selection) <> "Range" Or objTabelle.ListRows.Count = 0 Then
+        MsgBox "Bitte eine Zelle der gewünschten Aufgabe markieren.", vbInformation
+    ElseIf Selection.Areas.Count <> 1 Or Selection.Rows.Count <> 1 Then
+        MsgBox "Bitte nur eine Zeile auswählen.", vbInformation
+    ElseIf Application.Intersect(ActiveCell, objTabelle.DataBodyRange) Is Nothing Then
+        MsgBox "Bitte eine Datenzelle in tblAufgaben markieren.", vbInformation
+    Else
+        Set rngZeile = Application.Intersect(ActiveCell.EntireRow, objTabelle.DataBodyRange)
+        rngZeile.Calculate
+        AufgabeUebertragen rngZeile
+    End If
+Fehler:
+    If Err.Number <> 0 Then
+        strFehler = Err.Number & " - " & Err.Description
+        If Not rngZeile Is Nothing Then rngZeile.Cells(1, 11).Value = strFehler
+        MsgBox strFehler, vbExclamation
+    End If
+End Sub
+' Fehler gelangen zum Aufrufer. Keine Neuanlage bei fehlender Zuordnung.
+Private Sub AufgabeUebertragen(ByVal rngZeile As Range)
+    Dim objOutlook As Object
+    Dim objSitzung As Object
+    Dim objZiel As Object
+    Dim strName As String
+    Dim strFrage As String
+    Dim objAufgabe As Object
+    Dim varDaten As Variant
+    Dim strBetreff As String
+    Dim lngStatus As Long
+    Dim lngPrioritaet As Long
+    Dim dblAnteil As Double
+    Dim datStart As Date
+    Dim datFaellig As Date
+    Dim datErinnerung As Date
+    varDaten = rngZeile.Value
+    If Len(Trim$(varDaten(1, 9))) = 0 Or Len(Trim$(varDaten(1, 10))) = 0 Then Err.Raise 5, , "EntryID oder StoreID fehlt"
+    strBetreff = Trim$(varDaten(1, 3))
+    If Len(strBetreff) = 0 Or Len(strBetreff) > 255 Then Err.Raise 5, , "Betreff prüfen"
+    If Not IsDate(varDaten(1, 1)) Or Not IsDate(varDaten(1, 2)) Then Err.Raise 5, , "Datum prüfen"
+    datStart = DateValue(varDaten(1, 1))
+    datFaellig = DateValue(varDaten(1, 2))
+    If datFaellig < datStart Then Err.Raise 5, , "Fälligkeit vor Start"
+    Select Case LCase$(Trim$(varDaten(1, 5)))
+        Case "nicht begonnen": lngStatus = 0
+        Case "in bearbeitung": lngStatus = 1
+        Case "erledigt": lngStatus = olTaskComplete
+        Case "warten auf andere": lngStatus = 3
+        Case "zurückgestellt": lngStatus = 4
+        Case Else: Err.Raise 5, , "Status prüfen"
+    End Select
+    Select Case LCase$(Trim$(varDaten(1, 6)))
+        Case "niedrig": lngPrioritaet = 0
+        Case "normal": lngPrioritaet = 1
+        Case "hoch": lngPrioritaet = 2
+        Case Else: Err.Raise 5, , "Priorität prüfen"
+    End Select
+    If Not IsNumeric(varDaten(1, 7)) Then Err.Raise 5, , "Prozentangabe prüfen"
+    dblAnteil = CDbl(varDaten(1, 7))
+    If dblAnteil < 0 Or dblAnteil > 1 Then Err.Raise 5, , "Nur 0 bis 100 % zulässig"
+    If (lngStatus = olTaskComplete) <> (CLng(dblAnteil * 100) = 100) Or (lngStatus = 0 And dblAnteil > 0) Then Err.Raise 5, , "Status und Prozent prüfen"
+    If Len(varDaten(1, 8)) > 0 And lngStatus <> olTaskComplete Then
+        If Not IsDate(varDaten(1, 8)) Then Err.Raise 5, , "Erinnerung prüfen"
+        datErinnerung = CDate(varDaten(1, 8))
+    End If
+    strName = Trim$(ThisWorkbook.Worksheets("Konfiguration").Range("B4").Value)
+    If Len(strName) = 0 Then Err.Raise 5, , "Unterordner in B4 fehlt"
+    Set objOutlook = CreateObject("Outlook.Application")
+    Set objSitzung = objOutlook.GetNamespace("MAPI")
+    Set objZiel = objSitzung.GetDefaultFolder(olFolderTasks).Folders.Item(strName)
+    Set objAufgabe = objSitzung.GetItemFromID(CStr(varDaten(1, 9)), CStr(varDaten(1, 10)))
+    If objAufgabe Is Nothing Then Err.Raise 5, , "Aufgabe nicht gefunden"
+    With objAufgabe
+        If .Class <> olTask Then Err.Raise 5, , "Keine Outlook-Aufgabe"
+        If .Parent.EntryID <> objZiel.EntryID Or .Parent.StoreID <> objZiel.StoreID Then Err.Raise 5, , "Aufgabe liegt in einem anderen Ordner"
+        If .IsRecurring Then Err.Raise 5, , "Serienaufgaben sind ausgenommen"
+        If Not .Saved Then Err.Raise 5, , "Ungespeicherte Änderungen in Outlook"
+        strFrage = objZiel.FolderPath & vbCrLf & "Outlook: " & .Subject & vbCrLf & "Excel: " & strBetreff & vbCrLf & "Zeile " & rngZeile.Row & " vollständig (A bis H) übertragen?"
+        If MsgBox(strFrage, vbQuestion Or vbYesNo Or vbDefaultButton2, "Aufgabe ändern") = vbYes Then
+            .Subject = strBetreff
+            If .Body <> CStr(varDaten(1, 4)) Then .Body = CStr(varDaten(1, 4))
+            .StartDate = datStart
+            .DueDate = datFaellig
+            .Importance = lngPrioritaet
+            .PercentComplete = CLng(dblAnteil * 100)
+            .Status = lngStatus
+            .ReminderSet = False
+            If datErinnerung > Now Then
+                .ReminderTime = datErinnerung
+                .ReminderSet = True
+            End If
+            .Save
+            rngZeile.Cells(1, 11).Value = "Geändert am " & Format$(Now, "dd.mm.yyyy hh:nn:ss")
+        End If
+    End With
+End Sub
+
+' modAufgabeLaden
+' Excel - VSTO - Toolbox
+' VBA, Outlook, Task - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Option Explicit
+Public Sub AufgabeLaden()
+    Dim objTabelle As ListObject
+    Dim varSpalten As Variant
+    Dim lngSpalte As Long
+    Dim rngZeile As Range
+    Dim strFehler As String
+    On Error GoTo Fehler
+    Set objTabelle = ThisWorkbook.Worksheets("Aufgaben").ListObjects("tblAufgaben")
+    varSpalten = Array("Start", "Fällig", "Betreff", "Beschreibung", "Status", "Priorität", "Erledigt in %", "Erinnerung", "EntryID", "StoreID", "Ergebnis")
+    For lngSpalte = 1 To 11
+        If objTabelle.ListColumns(lngSpalte).Name <> varSpalten(lngSpalte - 1) Then Err.Raise vbObjectError + 301, , "Spaltenfolge prüfen. Erwartet wird " & varSpalten(lngSpalte - 1)
+    Next lngSpalte
+    If Not ActiveSheet Is objTabelle.Parent Then
+        MsgBox "Bitte das Blatt Aufgaben aktivieren.", vbInformation
+    ElseIf ThisWorkbook.ReadOnly Or objTabelle.Parent.ProtectContents Then
+        MsgBox "Bitte Schreibschutz bzw. Blattschutz prüfen.", vbExclamation
+    ElseIf TypeName(Selection) <> "Range" Or objTabelle.ListRows.Count = 0 Then
+        MsgBox "Bitte eine Zelle der gewünschten Aufgabe markieren.", vbInformation
+    ElseIf Selection.Areas.Count <> 1 Or Selection.Rows.Count <> 1 Then
+        MsgBox "Bitte nur eine Zeile auswählen.", vbInformation
+    ElseIf Application.Intersect(ActiveCell, objTabelle.DataBodyRange) Is Nothing Then
+        MsgBox "Bitte eine Datenzelle in tblAufgaben markieren.", vbInformation
+    Else
+        Set rngZeile = Application.Intersect(ActiveCell.EntireRow, objTabelle.DataBodyRange)
+        rngZeile.Calculate
+        AufgabeVergleichen rngZeile, varSpalten
+    End If
+Fehler:
+    If Err.Number <> 0 Then
+        strFehler = Err.Number & " - " & Err.Description
+        MsgBox strFehler, vbExclamation
+    End If
+End Sub
+Private Sub AufgabeVergleichen(ByVal rngZeile As Range, ByVal varSpalten As Variant)
+    Dim objOutlook As Object
+    Dim objSitzung As Object
+    Dim objZiel As Object
+    Dim objAufgabe As Object
+    Dim strName As String
+    Dim varDaten As Variant
+    Dim varNeu(1 To 1, 1 To 8) As Variant
+    Dim lngErgebnis As Long
+    varDaten = rngZeile.Value
+    If Len(Trim$(varDaten(1, 9))) = 0 Or Len(Trim$(varDaten(1, 10))) = 0 Then Err.Raise 5, , "EntryID oder StoreID fehlt"
+    strName = Trim$(ThisWorkbook.Worksheets("Konfiguration").Range("B4").Value)
+    If Len(strName) = 0 Then Err.Raise 5, , "Unterordner in B4 fehlt"
+    Set objOutlook = CreateObject("Outlook.Application")
+    Set objSitzung = objOutlook.GetNamespace("MAPI")
+    Set objZiel = objSitzung.GetDefaultFolder(olFolderTasks).Folders.Item(strName)
+    Set objAufgabe = objSitzung.GetItemFromID(CStr(varDaten(1, 9)), CStr(varDaten(1, 10)))
+    If objAufgabe Is Nothing Then Err.Raise 5, , "Aufgabe nicht gefunden"
+    AufgabeAuslesen objAufgabe, objZiel, varNeu
+    lngErgebnis = ZeileVergleichen(rngZeile, objAufgabe, varNeu, varSpalten)
+    If lngErgebnis = 3 Then MsgBox "Keine Änderungen zu übernehmen.", vbInformation
+End Sub
+
+' modAufgabeLoeschen
+' Excel - VSTO - Toolbox
+' VBA, Outlook, Task - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Option Explicit
+Public Sub AufgabeLoeschen()
+    Dim objTabelle As ListObject
+    Dim objZeile As ListRow
+    Dim objAufgabe As Object
+    Dim objKontrolle As Object
+    Dim varAuswahl As Variant
+    Dim strBetreff As String
+    Dim strEntryID As String
+    Dim strStoreID As String
+    Dim strOutlookBetreff As String
+    Dim strFrage As String
+    Dim strFehler As String
+    Dim blnOutlookGeloescht As Boolean
+    On Error GoTo Fehler
+    Set objTabelle = ThisWorkbook.Worksheets("Aufgaben").ListObjects("tblAufgaben")
+    If Not ActiveSheet Is objTabelle.Parent Then
+        MsgBox "Bitte auf dem Blatt Aufgaben eine Datenzelle auswählen.", vbInformation
+    ElseIf ThisWorkbook.ReadOnly Or objTabelle.Parent.ProtectContents Then
+        MsgBox "Bitte Schreibschutz bzw. Blattschutz prüfen.", vbExclamation
+    ElseIf TypeName(Selection) <> "Range" Or objTabelle.ListRows.Count = 0 Then
+        MsgBox "Bitte eine Datenzelle auswählen.", vbInformation
+    ElseIf Selection.CountLarge <> 1 Then
+        MsgBox "Bitte genau eine Zelle auswählen.", vbInformation
+    ElseIf Application.Intersect(ActiveCell, objTabelle.DataBodyRange) Is Nothing Then
+        MsgBox "Bitte eine Zelle innerhalb der Aufgabendaten auswählen.", vbInformation
+    Else
+        Set objZeile = objTabelle.ListRows(ActiveCell.Row - objTabelle.HeaderRowRange.Row)
+        With objZeile.Range
+            If .EntireRow.Hidden Then Err.Raise 5, , "Ausgewählte Aufgabe ist ausgeblendet."
+            strBetreff = CStr(.Cells(1, objTabelle.ListColumns("Betreff").Index).Value2)
+            strEntryID = CStr(.Cells(1, objTabelle.ListColumns("EntryID").Index).Value2)
+            strStoreID = CStr(.Cells(1, objTabelle.ListColumns("StoreID").Index).Value2)
+        End With
+        varAuswahl = Application.InputBox("1   Nur in Outlook" & vbCrLf & "2   Nur in Excel" & vbCrLf & "3   In Outlook und Excel" & vbCrLf & vbCrLf & "Bitte 1, 2 oder 3 eingeben.", "Aufgabe löschen - Zeile " & objZeile.Range.Row, Type:=1)
+        If VarType(varAuswahl) <> vbBoolean Then
+            Select Case varAuswahl
+                Case 1, 2, 3
+                    strFrage = "Excel-Zeile " & objZeile.Range.Row & ": " & Left$(strBetreff, 255) & vbCrLf
+                    If varAuswahl <> 2 Then
+                        Set objAufgabe = GepruefteAufgabe(strEntryID, strStoreID, objTabelle)
+                        strOutlookBetreff = objAufgabe.Subject
+                        strFrage = strFrage & "Outlook: " & strOutlookBetreff & vbCrLf & objAufgabe.Parent.FolderPath & vbCrLf
+                    End If
+                    Select Case varAuswahl
+                        Case 1
+                            strFrage = strFrage & vbCrLf & "Nur in Outlook löschen? Die Excel-Zeile behält beide IDs."
+                        Case 2
+                            strFrage = strFrage & vbCrLf & "Nur die Excel-Zeile löschen? Lokale Änderungen gehen verloren."
+                        Case 3
+                            strFrage = strFrage & vbCrLf & "Outlook-Aufgabe UND Excel-Zeile löschen?"
+                    End Select
+                    If MsgBox(strFrage, vbYesNo Or vbExclamation Or vbDefaultButton2, "Löschen bestätigen") = vbYes Then
+                        If varAuswahl <> 2 Then
+                            ' Vor dem Löschen den Ordner und den angezeigten Betreff erneut prüfen.
+                            Set objKontrolle = GepruefteAufgabe(strEntryID, strStoreID, objTabelle)
+                            If objKontrolle.Subject <> strOutlookBetreff Then Err.Raise 5, , "Betreff wurde geändert."
+                            objKontrolle.Delete
+                            blnOutlookGeloescht = True
+                        End If
+                        If varAuswahl = 1 Then
+                            objZeile.Range.Cells(1, objTabelle.ListColumns("Ergebnis").Index).Value = "In Outlook gelöscht " & Format$(Now, "dd.mm.yyyy hh:nn")
+                        Else
+                            objZeile.Delete
+                        End If
+                    End If
+                Case Else
+                    MsgBox "Ungültige Auswahl. Es wurde nichts gelöscht.", vbInformation
+            End Select
+        End If
+    End If
+Fehler:
+    If Err.Number <> 0 Then
+        strFehler = Err.Description
+        If blnOutlookGeloescht Then strFehler = "Outlook-Aufgabe bereits gelöscht. Excel-Zeile prüfen!" & vbCrLf & strFehler
+        MsgBox strFehler, vbExclamation
+    End If
+End Sub
+Private Function GepruefteAufgabe(ByVal strEntryID As String, ByVal strStoreID As String, _
+                                 ByVal objTabelle As ListObject) As Object
+    Dim objOutlook As Object
+    Dim objSitzung As Object
+    Dim objZiel As Object
+    Dim objAufgabe As Object
+    Dim objZeile As ListRow
+    Dim strName As String
+    Dim lngTreffer As Long
+    Dim lngEntry As Long
+    Dim lngStore As Long
+    If Len(Trim$(strEntryID)) = 0 Or Len(Trim$(strStoreID)) = 0 Then Err.Raise 5, , "ID-Paar fehlt."
+    lngEntry = objTabelle.ListColumns("EntryID").Index
+    lngStore = objTabelle.ListColumns("StoreID").Index
+    For Each objZeile In objTabelle.ListRows
+        With objZeile.Range
+            If StrComp(.Cells(1, lngEntry).Value2, strEntryID, vbTextCompare) = 0 And StrComp(.Cells(1, lngStore).Value2, strStoreID, vbTextCompare) = 0 Then lngTreffer = lngTreffer + 1
+        End With
+    Next objZeile
+    If lngTreffer <> 1 Then Err.Raise 5, , "Das ID-Paar ist nicht eindeutig."
+    strName = Trim$(ThisWorkbook.Worksheets("Konfiguration").Range("B4").Value)
+    If Len(strName) = 0 Then Err.Raise 5, , "Unterordner in B4 fehlt."
+    Set objOutlook = CreateObject("Outlook.Application")
+    Set objSitzung = objOutlook.GetNamespace("MAPI")
+    Set objZiel = objSitzung.GetDefaultFolder(olFolderTasks).Folders.Item(strName)
+    Set objAufgabe = objSitzung.GetItemFromID(strEntryID, strStoreID)
+    If objAufgabe Is Nothing Then Err.Raise 5, , "Aufgabe nicht gefunden."
+    With objAufgabe
+        If .Class <> olTask Then Err.Raise 5, , "Keine Outlook-Aufgabe."
+        If .Parent.EntryID <> objZiel.EntryID Or .Parent.StoreID <> objZiel.StoreID Then Err.Raise 5, , "Aufgabe liegt in einem anderen Ordner."
+        If .IsRecurring Then Err.Raise 5, , "Serienaufgaben sind ausgenommen."
+        If Not .Saved Then Err.Raise 5, , "Ungespeicherte Änderungen in Outlook."
+    End With
+    Set GepruefteAufgabe = objAufgabe
+End Function
+
+' modOrdnerLaden
+' Excel - VSTO - Toolbox
+' VBA, Outlook, Task - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Option Explicit
+Public Sub OrdnerLaden()
+    Dim objOutlook As Object
+    Dim objZiel As Object
+    Dim objIndex As Object
+    Dim objZeile As ListRow
+    Dim objElement As Object
+    Dim strName As String
+    Dim strSchluessel As String
+    Dim strHinweise As String
+    Dim lngAnzahl(1 To 5) As Long
+    Dim lngErgebnis As Long
+    Dim lngUnvollstaendig As Long
+    Dim objTabelle As ListObject
+    Dim varSpalten As Variant
+    Dim lngSpalte As Long
+    On Error GoTo Fehler
+    Set objTabelle = ThisWorkbook.Worksheets("Aufgaben").ListObjects("tblAufgaben")
+    varSpalten = Array("Start", "Fällig", "Betreff", "Beschreibung", "Status", "Priorität", "Erledigt in %", "Erinnerung", "EntryID", "StoreID", "Ergebnis")
+    For lngSpalte = 1 To 11
+        If objTabelle.ListColumns(lngSpalte).Name <> varSpalten(lngSpalte - 1) Then Err.Raise vbObjectError + 301, , "Spaltenfolge prüfen. Erwartet wird " & varSpalten(lngSpalte - 1)
+    Next lngSpalte
+    If ThisWorkbook.ReadOnly Or objTabelle.Parent.ProtectContents Then Err.Raise 5, , "Schreibschutz prüfen"
+    strName = Trim$(ThisWorkbook.Worksheets("Konfiguration").Range("B4").Value)
+    If Len(strName) = 0 Then Err.Raise 5, , "Unterordner in B4 fehlt"
+    Set objOutlook = CreateObject("Outlook.Application")
+    Set objZiel = objOutlook.GetNamespace("MAPI").GetDefaultFolder(olFolderTasks).Folders.Item(strName)
+    If objZiel.DefaultItemType <> 3 Then Err.Raise 5, , "Kein Aufgabenordner"
+    ' Einmaliger Index über alle Zeilen einschließlich ausgeblendeter Aufgaben.
+    Set objIndex = CreateObject("Scripting.Dictionary")
+    objIndex.CompareMode = vbTextCompare
+    objTabelle.Range.Calculate
+    For Each objZeile In objTabelle.ListRows
+        With objZeile.Range
+            If Len(.Cells(1, 9).Value2) > 0 And Len(.Cells(1, 10).Value2) > 0 Then
+                strSchluessel = .Cells(1, 10).Value2 & "|" & .Cells(1, 9).Value2
+                If objIndex.Exists(strSchluessel) Then Err.Raise 5, , "Doppeltes ID-Paar in Zeile " & .Row
+                objIndex.Add strSchluessel, objZeile.Index
+            ElseIf Len(.Cells(1, 9).Value2) + Len(.Cells(1, 10).Value2) > 0 Then
+                lngUnvollstaendig = lngUnvollstaendig + 1
+            End If
+        End With
+    Next objZeile
+    If lngUnvollstaendig > 0 Then Err.Raise 5, , "Unvollständige ID-Paare: " & lngUnvollstaendig & ". Bitte zuerst prüfen."
+    If MsgBox(objZiel.FolderPath & vbCrLf & "Neue Aufgaben anfügen und Änderungen einzeln prüfen?", vbYesNo Or vbQuestion Or vbDefaultButton2, "Ordner einlesen") = vbYes Then
+        For Each objElement In objZiel.Items
+            lngErgebnis = ElementLesen(objElement, objZiel, objTabelle, objIndex, varSpalten, strHinweise)
+            lngAnzahl(lngErgebnis) = lngAnzahl(lngErgebnis) + 1
+        Next objElement
+        MsgBox "Neu: " & lngAnzahl(1) & vbCrLf & "Aktualisiert: " & lngAnzahl(2) & vbCrLf & "Unverändert: " & lngAnzahl(3) & vbCrLf & "Abgelehnt: " & lngAnzahl(4) & vbCrLf & "Ausgenommen oder fehlerhaft: " & lngAnzahl(5) & vbCrLf & Left$(strHinweise, 650), vbInformation, "Ordner eingelesen"
+    End If
+Fehler:
+    If Err.Number <> 0 Then MsgBox Err.Description, vbExclamation
+End Sub
+Private Function ElementLesen(ByVal objAufgabe As Object, ByVal objZiel As Object, _
+    ByVal objTabelle As ListObject, ByVal objIndex As Object, ByRef varSpalten As Variant, _
+    ByRef strHinweise As String) As Long
+    Dim strSchluessel As String
+    Dim rngZeile As Range
+    Dim strBetreff As String
+    Dim varNeu(1 To 1, 1 To 11) As Variant
+    On Error GoTo Fehler
+    strBetreff = Left$(objAufgabe.Subject, 45)
+    AufgabeAuslesen objAufgabe, objZiel, varNeu
+    varNeu(1, 9) = objAufgabe.EntryID
+    varNeu(1, 10) = objZiel.StoreID
+    If Len(varNeu(1, 9)) = 0 Then Err.Raise 5, , "EntryID fehlt"
+    strSchluessel = varNeu(1, 10) & "|" & varNeu(1, 9)
+    If objIndex.Exists(strSchluessel) Then
+        Set rngZeile = objTabelle.ListRows(objIndex(strSchluessel)).Range
+        ElementLesen = ZeileVergleichen(rngZeile, objAufgabe, varNeu, varSpalten)
+    Else
+        varNeu(1, 11) = "Importiert am " & Format$(Now, "dd.mm.yyyy hh:nn:ss")
+        Set rngZeile = objTabelle.ListRows.Add.Range
+        With rngZeile
+            .Cells(1, 11).Value = "Speicherung prüfen"
+            .Cells(1, 3).Resize(1, 2).NumberFormat = "@"
+            .Cells(1, 9).Resize(1, 2).NumberFormat = "@"
+            .Cells(1, 9).Resize(1, 2).ShrinkToFit = True
+            .Cells(1, 1).Resize(1, 11).Value = varNeu
+        End With
+        objIndex.Add strSchluessel, objTabelle.ListRows.Count
+        ElementLesen = 1
+    End If
+Fehler:
+    If Err.Number <> 0 Then
+        strHinweise = strHinweise & strBetreff & " - " & Err.Description & vbCrLf
+        ElementLesen = 5
+    End If
+End Function
+Public Function ZeileVergleichen(ByVal rngZeile As Range, ByVal objAufgabe As Object, _
+    ByRef varNeu() As Variant, ByRef varSpalten As Variant) As Long
+    Dim varDaten As Variant
+    Dim lngSpalte As Long
+    Dim strAlt As String
+    Dim strNeu As String
+    Dim strFrage As String
+    Dim blnAendern(1 To 8) As Boolean
+    Dim strBlock As String
+    Dim blnAbbruch As Boolean
+    Dim blnStartNeu As Boolean
+    Dim blnBehalten As Boolean
+    Dim rngErinnerung As Range
+    varDaten = rngZeile.Value
+    ZeileVergleichen = 4
+    ' Anlegen und Ändern setzen für vergangene Zeiten und erledigte Aufgaben keine Erinnerung.
+    Set rngErinnerung = rngZeile.Cells(1, 8)
+    blnStartNeu = Feldwert(varDaten(1, 1), 1) <> Feldwert(varNeu(1, 1), 1)
+    If IsEmpty(varNeu(1, 8)) Then
+        blnBehalten = objAufgabe.Complete
+        If IsDate(varDaten(1, 8)) Then
+            If CDate(varDaten(1, 8)) <= Now Then blnBehalten = True
+        End If
+    ElseIf rngErinnerung.HasFormula Then
+        If UCase$(rngErinnerung.FormulaR1C1) = "=RC1+KONFIGURATION!R5C2" Then
+            If IsDate(varNeu(1, 1)) Then
+                blnBehalten = Abs(CDbl(varNeu(1, 1)) + ThisWorkbook.Worksheets("Konfiguration").Range("B5").Value2 - CDbl(varNeu(1, 8))) < 0.5 / 86400
+            End If
+        End If
+    End If
+    ' Nur geänderte Felder anzeigen und erst nach der letzten Bestätigung schreiben.
+    For lngSpalte = 1 To 8
+        strAlt = Feldwert(varDaten(1, lngSpalte), lngSpalte)
+        strNeu = Feldwert(varNeu(1, lngSpalte), lngSpalte)
+        blnAendern(lngSpalte) = StrComp(strAlt, strNeu, vbBinaryCompare) <> 0
+        If lngSpalte = 8 Then
+            If blnBehalten Then
+                blnAendern(8) = False
+            ElseIf blnStartNeu And rngErinnerung.HasFormula Then
+                blnAendern(8) = True
+            End If
+        End If
+        If blnAendern(lngSpalte) And Not blnAbbruch Then
+            strBlock = varSpalten(lngSpalte - 1) & vbCrLf & "Excel:      " & Vorschau(strAlt) & vbCrLf & "Outlook:  " & Vorschau(strNeu) & vbCrLf & vbCrLf
+            If lngSpalte = 8 And rngErinnerung.HasFormula Then strBlock = strBlock & "Die Formel in H wird ersetzt." & vbCrLf & vbCrLf
+            If Len(strFrage & strBlock) > 830 Then
+                blnAbbruch = MsgBox(strFrage & "Weitere Änderungen anzeigen?", vbOKCancel Or vbInformation, "Vorschau - Zeile " & rngZeile.Row) <> vbOK
+                strFrage = ""
+            End If
+            strFrage = strFrage & strBlock
+        End If
+    Next lngSpalte
+    If Not blnAbbruch Then
+        If Len(strFrage) = 0 Then
+            ZeileVergleichen = 3
+        ElseIf MsgBox(strFrage & "Alle angezeigten Änderungen in Excel übernehmen?", vbQuestion Or vbYesNo Or vbDefaultButton2, "Aus Outlook laden - Zeile " & rngZeile.Row) = vbYes Then
+            For lngSpalte = 1 To 8
+                If blnAendern(lngSpalte) Then
+                    With rngZeile.Cells(1, lngSpalte)
+                        If lngSpalte = 3 Or lngSpalte = 4 Then .NumberFormat = "@"
+                        .Value = varNeu(1, lngSpalte)
+                    End With
+                End If
+            Next lngSpalte
+            If blnStartNeu And rngErinnerung.HasFormula Then rngErinnerung.Calculate
+            rngZeile.Cells(1, 11).Value = "Geladen am " & Format$(Now, "dd.mm.yyyy hh:nn:ss")
+            ZeileVergleichen = 2
+        End If
+    End If
+End Function
+Private Function Feldwert(ByVal varWert As Variant, ByVal lngSpalte As Long) As String
+    If IsError(varWert) Then
+        Feldwert = "#Zellfehler"
+    ElseIf Len(CStr(varWert)) > 0 Then
+        Select Case lngSpalte
+            Case 1, 2, 8
+                Feldwert = Format$(varWert, "dd.mm.yyyy hh:nn:ss")
+            Case 7
+                Feldwert = Format$(varWert, "0.00%")
+            Case Else
+                Feldwert = Replace(CStr(varWert), vbCrLf, vbLf)
+        End Select
+    End If
+End Function
+Private Function Vorschau(ByVal strWert As String) As String
+    Vorschau = Replace(strWert, vbLf, " ")
+    If Len(Vorschau) = 0 Then Vorschau = "(leer)"
+    If Len(Vorschau) > 320 Then Vorschau = Left$(Vorschau, 317) & "..."
+End Function
+' Einzelabruf und Ordnerimport verwenden dieselbe Feldzuordnung.
+Public Sub AufgabeAuslesen(ByVal objAufgabe As Object, ByVal objZiel As Object, ByRef varNeu() As Variant)
+    With objAufgabe
+        If .Class <> olTask Then Err.Raise 5, , "Keine Outlook-Aufgabe"
+        If .Parent.EntryID <> objZiel.EntryID Or .Parent.StoreID <> objZiel.StoreID Then Err.Raise 5, , "Aufgabe liegt in einem anderen Ordner"
+        If .IsRecurring Then Err.Raise 5, , "Serienaufgaben sind ausgenommen"
+        If Not .Saved Then Err.Raise 5, , "Ungespeicherte Änderungen in Outlook"
+        ' Outlook verwendet den 01.01.4501 für nicht gesetzte Termine.
+        If .StartDate <> DateSerial(4501, 1, 1) Then varNeu(1, 1) = .StartDate
+        If .DueDate <> DateSerial(4501, 1, 1) Then varNeu(1, 2) = .DueDate
+        varNeu(1, 3) = .Subject
+        varNeu(1, 4) = Replace(Replace(.Body, vbCrLf, vbLf), vbCr, vbLf)
+        If Len(varNeu(1, 4)) > 32767 Then Err.Raise 5, , "Beschreibung zu lang für eine Excel-Zelle"
+        varNeu(1, 5) = Choose(.Status + 1, "Nicht begonnen", "In Bearbeitung", "Erledigt", "Warten auf andere", "Zurückgestellt")
+        varNeu(1, 6) = Choose(.Importance + 1, "Niedrig", "Normal", "Hoch")
+        varNeu(1, 7) = .PercentComplete / 100#
+        If .ReminderSet Then varNeu(1, 8) = .ReminderTime
+    End With
+End Sub
+
+' modOutlookAufgaben
+' Excel - VSTO - Toolbox
+' VBA, Outlook, Task - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Option Explicit
+Private Const strSperre As String = "Speicherung prüfen"
+Public Sub NeueAufgabenErstellen()
+    Dim objTabelle As ListObject
+    Dim objZeile As ListRow
+    Dim objOutlook As Object
+    Dim objStandard As Object
+    Dim objZiel As Object
+    Dim objOrdner As Object
+    Dim strName As String
+    Dim lngErstellt As Long
+    Dim lngUebersprungen As Long
+    Dim lngFehler As Long
+    Dim strErgebnis As String
+    Dim varSpalten As Variant
+    Dim lngSpalte As Long
+    On Error GoTo Fehler
+    Set objTabelle = ThisWorkbook.Worksheets("Aufgaben").ListObjects("tblAufgaben")
+    varSpalten = Array("Start", "Fällig", "Betreff", "Beschreibung", "Status", "Priorität", "Erledigt in %", "Erinnerung", "EntryID", "StoreID", "Ergebnis")
+    For lngSpalte = 1 To 11
+        If objTabelle.ListColumns(lngSpalte).Name <> varSpalten(lngSpalte - 1) Then Err.Raise vbObjectError + 301, , "Spaltenfolge prüfen. Erwartet wird " & varSpalten(lngSpalte - 1)
+    Next lngSpalte
+    strName = Trim$(ThisWorkbook.Worksheets("Konfiguration").Range("B4").Value)
+    If ThisWorkbook.ReadOnly Or objTabelle.Parent.ProtectContents Then
+        MsgBox "Bitte Schreibschutz bzw. Blattschutz prüfen.", vbExclamation
+    ElseIf objTabelle.ListRows.Count = 0 Then
+        MsgBox "Keine Aufgaben vorhanden.", vbInformation
+    Else
+        Set objOutlook = CreateObject("Outlook.Application")
+        Set objStandard = objOutlook.GetNamespace("MAPI").GetDefaultFolder(olFolderTasks)
+        For Each objOrdner In objStandard.Folders
+            If StrComp(objOrdner.Name, strName, vbTextCompare) = 0 Then Set objZiel = objOrdner
+        Next objOrdner
+        If objZiel Is Nothing Then
+            MsgBox "Bitte in der Konfiguration den Unterordner prüfen oder erstellen.", vbExclamation
+        ElseIf objZiel.DefaultItemType <> olTaskItem Then
+            MsgBox "Der gewählte Ordner ist kein Aufgabenordner.", vbExclamation
+        ElseIf MsgBox("Neue Aufgaben aus der gesamten Tabelle in Outlook anlegen?" & vbCrLf & objZiel.FolderPath & vbCrLf & "Auch gefilterte und ausgeblendete Zeilen werden geprüft.", vbQuestion Or vbYesNo Or vbDefaultButton2, "Aufgaben erstellen") = vbYes Then
+            objTabelle.Range.Calculate
+            For Each objZeile In objTabelle.ListRows
+                strErgebnis = AufgabeErstellen(objZeile.Range, objZiel)
+                objZeile.Range.Cells(1, 11).Value = strErgebnis
+                Select Case strErgebnis
+                    Case "Erstellt", "Erstellt ohne Erinnerung"
+                        lngErstellt = lngErstellt + 1
+                    Case "IDs vorhanden"
+                        lngUebersprungen = lngUebersprungen + 1
+                    Case Else
+                        lngFehler = lngFehler + 1
+                End Select
+            Next objZeile
+            AufgabenordnerPruefen
+            MsgBox "Erstellt: " & lngErstellt & vbCrLf & "IDs vorhanden: " & lngUebersprungen & vbCrLf & "Zu prüfen: " & lngFehler & vbCrLf & "Bitte die Arbeitsmappe speichern.", vbInformation
+        End If
+    End If
+Fehler:
+    If Err.Number <> 0 Then MsgBox "Aufgabenanlage: " & Err.Description, vbExclamation
+End Sub
+' Vor Save eine Sperre setzen, falls Outlook nach dem Speichern keine ID zurückliefert.
+Private Function AufgabeErstellen(ByVal rngZeile As Range, ByVal objZiel As Object) As String
+    Dim objAufgabe As Object
+    Dim varDaten As Variant
+    Dim strBetreff As String
+    Dim lngStatus As Long
+    Dim lngPrioritaet As Long
+    Dim dblAnteil As Double
+    Dim datStart As Date
+    Dim datFaellig As Date
+    Dim datErinnerung As Date
+    Dim blnSpeicherung As Boolean
+    Dim strFehler As String
+    On Error GoTo Fehler
+    varDaten = rngZeile.Value
+    Err.Clear
+    If Len(varDaten(1, 9)) > 0 Or Len(varDaten(1, 10)) > 0 Then
+        If Len(varDaten(1, 9)) > 0 And Len(varDaten(1, 10)) > 0 Then
+            AufgabeErstellen = "IDs vorhanden"
+        Else
+            AufgabeErstellen = "ID-Paar unvollständig"
+        End If
+    ElseIf Left$(CStr(varDaten(1, 11)), Len(strSperre)) = strSperre Then
+        AufgabeErstellen = CStr(varDaten(1, 11))
+    Else
+        strBetreff = Trim$(varDaten(1, 3))
+        If Len(strBetreff) = 0 Or Len(strBetreff) > 255 Then Err.Raise 5, , "Betreff prüfen"
+        If Not IsDate(varDaten(1, 1)) Or Not IsDate(varDaten(1, 2)) Then Err.Raise 5, , "Datum prüfen"
+        datStart = DateValue(varDaten(1, 1))
+        datFaellig = DateValue(varDaten(1, 2))
+        If datFaellig < datStart Then Err.Raise 5, , "Fälligkeit vor Start"
+        Select Case LCase$(Trim$(varDaten(1, 5)))
+            Case "nicht begonnen": lngStatus = 0
+            Case "in bearbeitung": lngStatus = 1
+            Case "erledigt": lngStatus = olTaskComplete
+            Case "warten auf andere": lngStatus = 3
+            Case "zurückgestellt": lngStatus = 4
+            Case Else: Err.Raise 5, , "Status prüfen"
+        End Select
+        Select Case LCase$(Trim$(varDaten(1, 6)))
+            Case "niedrig": lngPrioritaet = 0
+            Case "normal": lngPrioritaet = 1
+            Case "hoch": lngPrioritaet = 2
+            Case Else: Err.Raise 5, , "Priorität prüfen"
+        End Select
+        If Not IsNumeric(varDaten(1, 7)) Then Err.Raise 5, , "Prozentangabe prüfen"
+        dblAnteil = CDbl(varDaten(1, 7))
+        If dblAnteil < 0 Or dblAnteil > 1 Then Err.Raise 5, , "Nur 0 bis 100 % zulässig"
+        If (lngStatus = olTaskComplete) <> (CLng(dblAnteil * 100) = 100) Or (lngStatus = 0 And dblAnteil > 0) Then Err.Raise 5, , "Status und Prozent prüfen"
+        If Len(varDaten(1, 8)) > 0 And lngStatus <> olTaskComplete Then
+            If Not IsDate(varDaten(1, 8)) Then Err.Raise 5, , "Erinnerung prüfen"
+            datErinnerung = CDate(varDaten(1, 8))
+        End If
+        Set objAufgabe = objZiel.Items.Add("IPM.Task")
+        With objAufgabe
+            .Subject = strBetreff
+            .Body = CStr(varDaten(1, 4))
+            .StartDate = datStart
+            .DueDate = datFaellig
+            .Importance = lngPrioritaet
+            .PercentComplete = CLng(dblAnteil * 100)
+            .Status = lngStatus
+            .ReminderSet = False
+            If datErinnerung > Now Then
+                .ReminderTime = datErinnerung
+                .ReminderSet = True
+            End If
+            rngZeile.Cells(1, 11).Value = strSperre
+            blnSpeicherung = True
+            .Save
+            ' Relative Beispieltermine nach der ersten Übertragung festhalten.
+            rngZeile.Cells(1, 1).Resize(1, 2).Value2 = rngZeile.Cells(1, 1).Resize(1, 2).Value2
+            If Len(.EntryID) = 0 Then Err.Raise 5, , "EntryID fehlt"
+            rngZeile.Cells(1, 9).Value = .EntryID
+            rngZeile.Cells(1, 10).Value = objZiel.StoreID
+            AufgabeErstellen = "Erstellt"
+            If datErinnerung > 0 And Not .ReminderSet Then AufgabeErstellen = "Erstellt ohne Erinnerung"
+        End With
+    End If
+Fehler:
+    If Err.Number <> 0 Then
+        strFehler = Err.Number & " - " & Err.Description
+        If blnSpeicherung Then strFehler = strSperre & ": " & strFehler
+        AufgabeErstellen = strFehler
+    End If
+End Function
+
+' modOutlookDemo
+' Excel - VSTO - Toolbox
+' VBA, Outlook, Task - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Option Explicit
+' Outlook-Konstanten für Late Binding
+Public Const olFolderTasks As Long = 13
+Public Const olTask As Long = 48
+Public Const olTaskItem As Long = 3
+Public Const olTaskComplete As Long = 2
+Public Sub AufgabenAnzeigen()
+    ThisWorkbook.Worksheets("Aufgaben").Activate
+End Sub
+' Ausschließlich lokale Daten der Demomappe ersetzen.
+Public Sub DemoZuruecksetzen()
+    Dim objTabelle As ListObject
+    Dim objBlatt As Worksheet
+    Dim lngZeile As Long
+    Dim lngLetzte As Long
+    Dim varBeispiele As Variant
+    Dim lngSpalte As Long
+    On Error GoTo Fehler
+    If MsgBox("Alle Excel-Aufgaben, IDs, Suchergebnisse und Einstellungen ersetzen?" & vbCrLf & "Outlook bleibt unverändert. Erneutes Anlegen kann Duplikate erzeugen." & vbCrLf & "Bitte bei Bedarf vorher eine Kopie speichern.", vbExclamation Or vbYesNo Or vbDefaultButton2, "Demo zurücksetzen") = vbYes Then
+        Set objTabelle = ThisWorkbook.Worksheets("Aufgaben").ListObjects("tblAufgaben")
+        For Each objBlatt In ThisWorkbook.Worksheets
+            If objBlatt.ProtectContents Then Err.Raise 5, , "Blattschutz prüfen."
+        Next objBlatt
+        If objTabelle.AutoFilter.FilterMode Then objTabelle.AutoFilter.ShowAllData
+        With ThisWorkbook.Worksheets("Konfiguration")
+            .Range("B4") = "Excel-Demo Aufgaben"
+            .Range("B5") = TimeSerial(10, 0, 0)
+            .Range("B9:B16").ClearContents
+            .Range("B9") = "Noch nicht geprüft"
+        End With
+        With ThisWorkbook.Worksheets("Suche")
+            .Range("B4,B8:B11").ClearContents
+            .Range("B5:B6") = "(Alle)"
+            lngLetzte = .Cells(.Rows.Count, 1).End(xlUp).Row
+            If lngLetzte >= 13 Then .Range("A13:G" & lngLetzte).ClearContents
+        End With
+        If Not objTabelle.DataBodyRange Is Nothing Then objTabelle.DataBodyRange.ClearContents
+        objTabelle.Resize objTabelle.HeaderRowRange.Resize(9, 11)
+        varBeispiele = Array(Array("Monatsbericht erstellen", "Kundenbesprechung vorbereiten", "Angebote vergleichen", "Präsentation fertigstellen", "Datensicherung überprüfen", "Reisekostenabrechnung erstellen", "Besprechungsprotokoll versenden", "Jahresplanung aktualisieren"), Array("Umsätze und Kosten prüfen", "Tagesordnung abstimmen", "Lieferfristen erfassen", "Diagramme ergänzen", "Wiederherstellung testen", "Belege zuordnen", "Beschlüsse zusammenfassen", "Meilensteine festlegen"), Array("In Bearbeitung", "Nicht begonnen", "Warten auf andere", "In Bearbeitung", "Erledigt", "Zurückgestellt", "Nicht begonnen", "Nicht begonnen"), Array("Hoch", "Hoch", "Normal", "Normal", "Hoch", "Niedrig", "Normal", "Niedrig"), Array(0.5, 0, 0.25, 0.75, 1, 0, 0, 0))
+        For lngZeile = 1 To 8
+            With objTabelle.ListRows(lngZeile).Range
+                .Cells(1, 1).Formula = "=TODAY()+" & (lngZeile - 1)
+                .Cells(1, 2).FormulaR1C1 = "=RC1+2"
+                For lngSpalte = 3 To 7
+                    .Cells(1, lngSpalte).Value = varBeispiele(lngSpalte - 3)(lngZeile - 1)
+                Next lngSpalte
+                .Cells(1, 8).FormulaR1C1 = "=RC1+Konfiguration!R5C2"
+            End With
+        Next lngZeile
+        objTabelle.Range.Calculate
+        MsgBox "Die acht Beispiele sind wiederhergestellt.", vbInformation
+    End If
+Fehler:
+    If Err.Number <> 0 Then MsgBox Err.Description, vbExclamation
+End Sub
+
+' modOutlookOrdner
+' Excel - VSTO - Toolbox
+' VBA, Outlook, Task - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Option Explicit
+Private Enum OrdnerAktion
+    OrdnerPruefen
+    OrdnerAnlegen
+    OrdnerEntfernen
+End Enum
+' Verbindung und Unterordner prüfen, ohne Aufgaben zu verändern.
+Public Sub AufgabenordnerPruefen()
+    OrdnerVerwalten OrdnerPruefen
+End Sub
+Public Sub AufgabenordnerErstellen()
+    OrdnerVerwalten OrdnerAnlegen
+End Sub
+Public Sub AufgabenordnerLoeschen()
+    OrdnerVerwalten OrdnerEntfernen
+End Sub
+' Ausschließlich direkte Unterordner des Standard-Aufgabenordners suchen.
+Private Function UnterordnerSuchen(ByVal objStandard As Object, ByVal strOrdnername As String) As Object
+    Dim objOrdner As Object
+    For Each objOrdner In objStandard.Folders
+        If StrComp(objOrdner.Name, strOrdnername, vbTextCompare) = 0 Then
+            Set UnterordnerSuchen = objOrdner
+        End If
+    Next objOrdner
+End Function
+Private Sub OrdnerVerwalten(ByVal enmAktion As OrdnerAktion)
+    Dim objBlatt As Worksheet
+    Dim objOutlook As Object
+    Dim objStandard As Object
+    Dim objOrdner As Object
+    Dim strOrdnername As String
+    Dim strErgebnis As String
+    Dim strFehler As String
+    On Error GoTo Fehler
+    Set objBlatt = ThisWorkbook.Worksheets("Konfiguration")
+    objBlatt.Range("B9:B16").ClearContents
+    strOrdnername = Trim$(objBlatt.Range("B4").Value)
+    If Len(strOrdnername) = 0 Or InStr(strOrdnername, "\") > 0 Or InStr(strOrdnername, "/") > 0 Then
+        strErgebnis = "In B4 bitte einen einzelnen Ordnernamen ohne Pfad eingeben."
+    Else
+        Set objOutlook = CreateObject("Outlook.Application")
+        Set objStandard = objOutlook.GetNamespace("MAPI").GetDefaultFolder(olFolderTasks)
+        objBlatt.Range("B9") = "Verbunden"
+        objBlatt.Range("B10") = objStandard.FolderPath
+        Set objOrdner = UnterordnerSuchen(objStandard, strOrdnername)
+        Select Case enmAktion
+            Case OrdnerPruefen
+                strErgebnis = "Ordner geprüft."
+            Case OrdnerAnlegen
+                If objOrdner Is Nothing Then
+                    Set objOrdner = objStandard.Folders.Add(strOrdnername, olFolderTasks)
+                    strErgebnis = "Aufgabenordner erstellt."
+                Else
+                    strErgebnis = "Name bereits vergeben. Kein Ordner angelegt."
+                End If
+            Case OrdnerEntfernen
+                If objOrdner Is Nothing Then
+                    strErgebnis = "Ordner nicht gefunden."
+                ElseIf objOrdner.DefaultItemType <> olTaskItem Then
+                    strErgebnis = "Kein Aufgabenordner. Löschen gesperrt."
+                ElseIf objOrdner.Items.Count > 0 Or objOrdner.Folders.Count > 0 Then
+                    strErgebnis = "Ordner enthält Elemente oder Unterordner. Löschen gesperrt."
+                ElseIf MsgBox("Diesen leeren Outlook-Ordner löschen?" & vbCrLf & objOrdner.FolderPath, vbQuestion Or vbYesNo Or vbDefaultButton2, "Aufgabenordner löschen") = vbYes Then
+                    If objOrdner.Items.Count = 0 And objOrdner.Folders.Count = 0 Then
+                        objOrdner.Delete
+                        Set objOrdner = UnterordnerSuchen(objStandard, strOrdnername)
+                        strErgebnis = "Löschbefehl ausgeführt."
+                    Else
+                        strErgebnis = "Ordner nicht mehr leer. Löschen abgebrochen."
+                    End If
+                Else
+                    strErgebnis = "Löschen abgebrochen."
+                End If
+        End Select
+        With objBlatt
+            If objOrdner Is Nothing Then
+                .Range("B11") = "'" & strOrdnername & " - Nicht vorhanden"
+            ElseIf objOrdner.DefaultItemType = olTaskItem Then
+                .Range("B11") = "'" & strOrdnername & " - Vorhanden"
+                .Range("B13") = CStr(objOrdner.Items.Count) & " Aufgaben / " & CStr(objOrdner.Folders.Count) & " Unterordner"
+                .Range("B14") = objOrdner.EntryID
+                .Range("B15") = objOrdner.StoreID
+            Else
+                .Range("B11") = "'" & strOrdnername & " - Kein Aufgabenordner"
+            End If
+            .Range("B12") = Now
+        End With
+    End If
+    objBlatt.Range("B16") = strErgebnis
+    objBlatt.Rows("9:16").AutoFit
+Fehler:
+    If Err.Number <> 0 Then
+        strFehler = "Ordnerverwaltung (" & Err.Number & "): " & Err.Description
+        If Not objBlatt Is Nothing Then objBlatt.Range("B16") = strFehler
+        MsgBox strFehler, vbExclamation
+    End If
+End Sub
+
+' modOutlookSuche
+' Excel - VSTO - Toolbox
+' VBA, Outlook, Task - Demo
+' Ralf Stolzenburg (Case)
+' https://github.com/rstsu/Excel-VSTO-Toolbox
+Option Explicit
+Private Const lngErsteZeile As Long = 13
+Private Function Suchfilter(ByVal objBlatt As Worksheet) As String
+    Dim strBetreff As String
+    Dim strFilter As String
+    Dim strStatus As String
+    Dim strPrioritaet As String
+    Dim lngStatus As Long
+    Dim lngPrioritaet As Long
+    strBetreff = CStr(objBlatt.Range("B4").Value2)
+    strStatus = Trim$(objBlatt.Range("B5").Value2)
+    strPrioritaet = Trim$(objBlatt.Range("B6").Value2)
+    Select Case strStatus
+        Case "", "(Alle)": lngStatus = -1
+        Case "Nicht begonnen": lngStatus = 0
+        Case "In Bearbeitung": lngStatus = 1
+        Case "Erledigt": lngStatus = 2
+        Case "Warten auf andere": lngStatus = 3
+        Case "Zurückgestellt": lngStatus = 4
+        Case Else: Err.Raise 5, , "Status in B5 prüfen."
+    End Select
+    Select Case strPrioritaet
+        Case "", "(Alle)": lngPrioritaet = -1
+        Case "Niedrig": lngPrioritaet = 0
+        Case "Normal": lngPrioritaet = 1
+        Case "Hoch": lngPrioritaet = 2
+        Case Else: Err.Raise 5, , "Priorität in B6 prüfen."
+    End Select
+    ' Apostrophe innerhalb eines Textkriteriums verdoppeln.
+    If Len(strBetreff) > 0 Then strFilter = "[Subject] = '" & Replace(strBetreff, "'", "''") & "'"
+    If lngStatus >= 0 Then
+        If Len(strFilter) > 0 Then strFilter = strFilter & " AND "
+        strFilter = strFilter & "[Status] = " & lngStatus
+    End If
+    If lngPrioritaet >= 0 Then
+        If Len(strFilter) > 0 Then strFilter = strFilter & " AND "
+        strFilter = strFilter & "[Importance] = " & lngPrioritaet
+    End If
+    If Len(strFilter) = 0 Then strFilter = "[Status] >= 0"
+    Suchfilter = strFilter
+End Function
+Public Sub SucheVergleichen()
+    Dim objBlatt As Worksheet
+    Dim objOutlook As Object
+    Dim objOrdner As Object
+    Dim objElemente As Object
+    Dim objTreffer As Object
+    Dim objAuswahl As Object
+    Dim objIndex As Object
+    Dim strOrdner As String
+    Dim strFilter As String
+    Dim lngLetzteZeile As Long
+    Dim lngFind As Long
+    Dim lngRestrict As Long
+    Dim lngGemeinsam As Long
+    Dim lngZeile As Long
+    Dim strFehler As String
+    On Error GoTo Fehler
+    Set objBlatt = ThisWorkbook.Worksheets("Suche")
+    With objBlatt
+        lngLetzteZeile = .Cells(.Rows.Count, 1).End(xlUp).Row
+        If lngLetzteZeile >= lngErsteZeile Then .Range("A13:G" & lngLetzteZeile).ClearContents
+        .Range("B8:B11").ClearContents
+        strFilter = Suchfilter(objBlatt)
+        .Range("B8").Value = strFilter
+    End With
+    strOrdner = Trim$(ThisWorkbook.Worksheets("Konfiguration").Range("B4").Value2)
+    If Len(strOrdner) = 0 Then Err.Raise 5, , "Unterordner in B4 fehlt."
+    Set objOutlook = CreateObject("Outlook.Application")
+    Set objOrdner = objOutlook.GetNamespace("MAPI").GetDefaultFolder(olFolderTasks).Folders.Item(strOrdner)
+    If objOrdner.DefaultItemType <> 3 Then Err.Raise 5, , "Kein Aufgabenordner."
+    Set objElemente = objOrdner.Items
+    Set objIndex = CreateObject("Scripting.Dictionary")
+    objIndex.CompareMode = vbTextCompare
+    ' 1. FindNext gehört zur selben Items-Sammlung wie Find.
+    Set objTreffer = objElemente.Find(strFilter)
+    Do Until objTreffer Is Nothing
+        If objTreffer.Class = olTask Then
+            If objIndex.Exists(objTreffer.EntryID) Then Err.Raise 5, , "Wiederholte EntryID bei FindNext."
+            lngZeile = lngErsteZeile + objIndex.Count
+            objIndex.Add objTreffer.EntryID, lngZeile
+            lngFind = lngFind + 1
+            TrefferAusgeben objBlatt, lngZeile, objTreffer, "Nur Find/FindNext"
+        End If
+        Set objTreffer = objElemente.FindNext
+    Loop
+    ' 2. Restrict liefert alle passenden Elemente als eigene Sammlung.
+    Set objAuswahl = objElemente.Restrict(strFilter)
+    For Each objTreffer In objAuswahl
+        If objTreffer.Class = olTask Then
+            lngRestrict = lngRestrict + 1
+            If objIndex.Exists(objTreffer.EntryID) Then
+                lngZeile = objIndex(objTreffer.EntryID)
+                If objBlatt.Cells(lngZeile, 1).Value2 <> "Nur Find/FindNext" Then Err.Raise 5, , "Wiederholte EntryID bei Restrict."
+                objBlatt.Cells(lngZeile, 1).Value = "Beide"
+                lngGemeinsam = lngGemeinsam + 1
+            Else
+                lngZeile = lngErsteZeile + objIndex.Count
+                objIndex.Add objTreffer.EntryID, lngZeile
+                TrefferAusgeben objBlatt, lngZeile, objTreffer, "Nur Restrict"
+            End If
+        End If
+    Next objTreffer
+    With objBlatt
+        .Range("B9").Value = lngFind
+        .Range("B10").Value = lngRestrict
+        If objIndex.Count = 0 Then
+            .Range("B11").Value = "Beide Verfahren ohne Treffer"
+        ElseIf lngGemeinsam = objIndex.Count Then
+            .Range("B11").Value = "Identische Aufgaben"
+        Else
+            .Range("B11").Value = "Abweichungen: " & objIndex.Count - lngGemeinsam
+        End If
+    End With
+Fehler:
+    If Err.Number <> 0 Then
+        strFehler = Err.Number & " - " & Err.Description
+        If Not objBlatt Is Nothing Then objBlatt.Range("B11") = "Abgebrochen - Ergebnis unvollständig"
+        MsgBox strFehler, vbExclamation
+    End If
+End Sub
+Private Sub TrefferAusgeben(ByVal objBlatt As Worksheet, ByVal lngZeile As Long, _
+                            ByVal objAufgabe As Object, ByVal strVerfahren As String)
+    With objBlatt
+        .Cells(lngZeile, 1).Value = strVerfahren
+        .Cells(lngZeile, 2).NumberFormat = "@"
+        .Cells(lngZeile, 2).Value2 = objAufgabe.Subject
+        .Cells(lngZeile, 3).Value = Choose(objAufgabe.Status + 1, "Nicht begonnen", "In Bearbeitung", "Erledigt", "Warten auf andere", "Zurückgestellt")
+        .Cells(lngZeile, 4).Value = Choose(objAufgabe.Importance + 1, "Niedrig", "Normal", "Hoch")
+        .Cells(lngZeile, 5).NumberFormat = "dd.mm.yyyy"
+        If objAufgabe.DueDate <> DateSerial(4501, 1, 1) Then .Cells(lngZeile, 5).Value = objAufgabe.DueDate
+        .Cells(lngZeile, 6).NumberFormat = "0%"
+        .Cells(lngZeile, 6).Value = objAufgabe.PercentComplete / 100#
+        .Cells(lngZeile, 7).NumberFormat = "@"
+        .Cells(lngZeile, 7).Value2 = objAufgabe.EntryID
+        .Cells(lngZeile, 7).ShrinkToFit = True
+    End With
+End Sub
+        ]]>
+    </code>
+        )
             }
         }
     End Function
