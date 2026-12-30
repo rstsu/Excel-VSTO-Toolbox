@@ -182,6 +182,8 @@ Partial Public Class DemoRunner
                 CreateFormel_PQ_Pivot_Demo()
             Case "formula_0022"
                 CreateFormelDemo_22()
+            Case "formula_0023"
+                CreateFormelDemo_23()
             Case "vba_001"
                 MessageBox.Show("Dieses VBA-Beispiel bitte über 'Code kopieren' im VBA-Editor in das vorgegebene Modul einfügen.", "VBA Beispiel")
             Case "vba_002"
@@ -988,6 +990,25 @@ Partial Public Class DemoRunner
                 Environment.NewLine &
                 ex.Message,
                 "Demo Formel 22",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error)
+        End Try
+    End Sub
+    Private Sub CreateFormelDemo_23()
+        Try
+            Dim workbook As Excel.Workbook =
+                DemoPackageManager.ExtractAndOpen(
+                    App,
+                    "Demo_Formel_23.zip",
+                    "Formel_23")
+            workbook.Activate()
+        Catch ex As Exception
+            MessageBox.Show(
+                "Das Formel-Beispiel konnte nicht geöffnet werden." &
+                Environment.NewLine &
+                Environment.NewLine &
+                ex.Message,
+                "Demo Formel 23",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error)
         End Try

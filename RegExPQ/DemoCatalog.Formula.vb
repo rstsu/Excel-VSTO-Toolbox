@@ -1226,6 +1226,49 @@ Formeln bitte der Beispieldatei entnehmen. ;-)
         ]]>
     </code>
         )
+            },
+            New DemoDefinition With {
+                .Id = "formula_0023",
+                .Category = DemoCategory.Formula,
+                .Title = "Der Lauf der Sonne - vom Sonnenaufgang zum ganzen Jahr...",
+                .Tags = {"sonnenaufgang", "sonnenuntergang", "zeitumstellung", "tageslänge", "nachtlänge", "jehresverlauf", "dämmerung"},
+                .Description = TextBlock(
+    <text>
+        <![CDATA[
+Dargestellt wird z. B.:
+- Sonnenaufgang, Sonnenuntergang und Sonnenhöchststand
+- Tages- und Nachtlängen im Jahresverlauf
+- Bürgerliche, nautische und astronomische Dämmerung
+- Polartag und Polarnacht
+- Auswirkungen der Zeitumstellung
+- Identische Sonnenauf- und Sonnenuntergangszeiten
+- Lichtphasen als Diagramm und Heatmap
+
+Sonnenlauf_Demo.xlsx
+
+Beim Klick auf "Demo erzeugen" wird das mitgelieferte ZIP-Archiv in folgenden Ordner entpackt:
+%TEMP%\Excel-VSTO-Toolbox\
+
+Ein bereits vorhandener Demo-Ordner wird vorher gelöscht.
+Anschließend wird die enthaltene Excel-Arbeitsmappe geöffnet.
+
+!!!!!!!!WICHTIG!!!!!!!!
+Falls eine Datei aus dem Demo-Ordner noch geöffnet ist, kann der
+vorhandene Ordner nicht gelöscht und das Beispiel nicht erneut
+bereitgestellt werden.
+!!!!!!!!WICHTIG!!!!!!!!
+        ]]>
+    </text>
+        ),
+.CodeText = TextBlock(
+    <code>
+        <![CDATA[
+Da es über 10 Formelblätter sind:
+Würde den Rahmen sprengen und keinen Sinn machen.
+Formeln bitte der Beispieldatei entnehmen. ;-)
+        ]]>
+    </code>
+        )
             }
         }
     End Function
